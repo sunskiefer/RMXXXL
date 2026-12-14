@@ -103,7 +103,8 @@ can change (re-select it on the MIDI track); and the notes must land between MID
 
 ## Installation
 
-Download `RMXXXL-<version>-mpc-armv7.zip` from [Releases](../../releases), or build it (below). Unzip it and
+Download `RMXXXL-<version>-mpc-armv7.zip` (Gen1 MPC and Force) or `RMXXXL-<version>-mpc-aarch64.zip` (Gen2: MPC Live
+III and other 64-bit units) from [Releases](../../releases), or build it (below). Unzip it and
 follow the `INSTALL.md` inside. In short:
 
 ```
@@ -118,6 +119,10 @@ master. `uninstall.sh` removes it the same way.
 
 Pad samples go in `/sdcard/RMXXXL Samples` (created on first load) and presets in `/sdcard/RMXXXL Presets`, both
 outside the plugin folder, so they survive updates.
+
+**Gen2 (MPC Live III etc.):** there is no `/sdcard`. Install with `sh install.sh -t "/nvme/VST2 Plugins"` (the
+internal drive's plugin folder on MPC OS 3.11); samples and presets then go in `/nvme/RMXXXL Samples` and
+`/nvme/RMXXXL Presets`. Build it with `ARCH=aarch64 ./build.sh` (output in `build/aarch64/`).
 
 ## Building
 

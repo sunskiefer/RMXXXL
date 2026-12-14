@@ -38,6 +38,7 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <new>
+#include "plugin_dir.h"
 
 #include "clouds/dsp/granular_processor.h"
 #include "extra/ScopedDenormalDisable.hpp"
@@ -307,6 +308,22 @@ void* Create(const char* data_dir) {
   s->load_slot = -1;
   s->last_slot = -1;
   snprintf(s->sample_dir, sizeof s->sample_dir, "%s", data_dir ? data_dir : "/sdcard/RMXXXL Samples");
+  if (data_dir) {   // Gen2 (MPC Live III...) has no /sdcard: use the drive the plugin sits on, e.g. /nvme/RMXXXL Samples
+    char parent[512];
+    const char* slash = strrchr(s->sample_dir, '/');
+    int plen = slash ? static_cast<int>(slash - s->sample_dir) : 0;
+    struct stat st;
+    snprintf(parent, sizeof parent, "%.*s", plen, s->sample_dir);
+    if (plen > 0 && stat(parent, &st) != 0) {
+      char here[512];   // <drive>/Synths/<plugin folder>
+      if (mpc_plugin_dir(here, sizeof here)) {
+        for (int up = 0; up < 2; up++) { char* p = strrchr(here, '/'); if (p && p != here) *p = 0; }
+        char leaf[256];   // "/RMXXXL Samples" (copied first: slash points into sample_dir)
+        snprintf(leaf, sizeof leaf, "%s", slash);
+        snprintf(s->sample_dir, sizeof s->sample_dir, "%s%s", here, leaf);
+      }
+    }
+  }
   {   // presets live beside the sample folder: "<parent>/RMXXXL Presets"
     const char* slash = strrchr(s->sample_dir, '/');
     int parent = slash ? static_cast<int>(slash - s->sample_dir) : 0;

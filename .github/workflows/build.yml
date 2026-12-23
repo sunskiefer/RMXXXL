@@ -32,6 +32,15 @@ jobs:
           fi
           tail -3 build.log
 
+      - name: Build (aarch64 for Gen2 MPC, glibc 2.36)
+        run: |
+          if ! ARCH=aarch64 ./build.sh > build64.log 2>&1; then
+            grep -v -E "warning|note:|In file included|^ +[0-9]* [|]|^ +[|]|\^|~~" build64.log | tail -25 \
+              | while IFS= read -r line; do echo "::error title=build.sh aarch64::$line"; done
+            exit 1
+          fi
+          tail -3 build64.log
+
       # A release is made by a v* tag, or by a push to main whose top CHANGELOG version ("## X.Y.Z...") has no tag yet.
       - name: Version
         id: ver
@@ -45,33 +54,38 @@ jobs:
           esac
           echo "version=$V" >> "$GITHUB_OUTPUT"; echo "release=$REL" >> "$GITHUB_OUTPUT"; echo "version $V, release $REL"
 
-      - name: Package
+      - name: Package (Gen1 armv7 + Gen2 aarch64)
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
           python3 tools/release_quotes.py third_party/mpc-vst-plugins
-          python3 third_party/mpc-vst-plugins/tools/release.py \
-            --so build/arm/rmxxxl.so \
-            --skin "build/skin/L'Cronx - VST - RMXXXL" \
-            --entry build/pluginlist-entry.xml \
-            --version "$VERSION" \
-            --about "RMXXXL v.1 by L'Cronx: RMX-style remix FX for MPC OS" \
-            --repo sunskiefer/RMXXXL --license GPL-3.0-or-later \
-            -o dist
+          for SO in build/arm/rmxxxl.so build/aarch64/rmxxxl.so; do
+            python3 third_party/mpc-vst-plugins/tools/release.py \
+              --so "$SO" \
+              --skin "build/skin/L'Cronx - VST - RMXXXL" \
+              --entry build/pluginlist-entry.xml \
+              --version "$VERSION" \
+              --about "RMXXXL v.1 by L'Cronx: RMX-style remix FX for MPC OS" \
+              --repo sunskiefer/RMXXXL --license GPL-3.0-or-later \
+              -o dist
+          done
 
       - name: Add the MIDI, samples and presets notes to INSTALL.md
         run: |
-          cd dist && Z=$(ls *.zip) && D="${Z%-mpc-armv7.zip}" && unzip -q "$Z" && rm "$Z"
-          cat ../docs/INSTALL_MIDI.md >> "$D/INSTALL.md"
-          (cd "$D" && sed -i "/ INSTALL.md$/d" SHA256SUMS && sha256sum INSTALL.md >> SHA256SUMS && sha256sum -c --quiet SHA256SUMS)
-          zip -qr "$Z" "$D" && rm -rf "$D"
+          cd dist
+          for Z in *.zip; do
+            D=$(echo "$Z" | sed -E 's/-mpc-(armv7|aarch64)[.]zip$//') && unzip -q "$Z" && rm "$Z"
+            cat ../docs/INSTALL_MIDI.md >> "$D/INSTALL.md"
+            (cd "$D" && sed -i "/ INSTALL.md$/d" SHA256SUMS && sha256sum INSTALL.md >> SHA256SUMS && sha256sum -c --quiet SHA256SUMS)
+            zip -qr "$Z" "$D" && rm -rf "$D"
+          done
 
       - name: Catalog check
         if: steps.ver.outputs.release == '1'
-        run: python3 third_party/mpc-vst-plugins/tools/catalog_check.py dist/*.zip --catalog
+        run: for z in dist/*.zip; do python3 third_party/mpc-vst-plugins/tools/catalog_check.py "$z" --catalog; done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: RMXXXL-mpc-armv7
+          name: RMXXXL-mpc
           path: dist/*.zip
 
       - name: Release

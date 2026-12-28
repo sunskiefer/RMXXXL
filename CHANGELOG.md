@@ -1,5 +1,65 @@
 # Changelog
 
+## 1.6.0
+- **KILLS page** (a seventh page, after the pager arrow): **Kill Fade** 2 / 5 / 10 / 20 / 25 / 30 ms for the Low band
+  (Mid takes half, High a third), **25 ms by default**; **Crossover** LR8 (Mixxx, as before) or LR4 (gentler, 24 dB/oct);
+  and **Toggle / Moment.** for the kill buttons, moved here from beside ISOLATOR on REMIX. With the isolator knobs,
+  the kills and Filter on the same page. None of these is saved in presets.
+- REMIX: the kill buttons are back to their small size (1.5.9 had them grow).
+
+## 1.5.3
+- **Kills fade per band:** Low 10 ms, Mid 5 ms, High 3 ms (S-curve). A fast fade on a big bass note spreads a few
+  hundred Hz above it: a soft tick that a high-passed Filter still lets through, even with no bass audible. With 10 ms
+  on Low that tick is about 6x lower than with 1.5.2's 4 ms, and a kick still cuts dry.
+
+## 1.5.2
+- **Cleaner kills.** Kill Low / Mid / High now fade over 4 ms on an S-curve instead of 0.7 ms: still instant to the
+  ear, but a bass note cut mid-cycle no longer clicks. On micro-cuts of a bass tone the crackle energy drops about 30x.
+
+## 1.5.1
+- **Kill Buttons Toggle / Momentary** (REMIX page, beside ISOLATOR): Momentary makes the three isolator kills follow
+  the controller button, on while it is held, for micro-cuts; Release keeps toggling. Works for MPC MIDI Learn and
+  for the notes on RMXXXL's own MIDI port. (Switch Mode, in the parameter list, still sets Release and the kills
+  together.) Not saved in presets.
+
+## 1.5.0
+- **Delay T3-style echo controls** (ECHO page):
+  - **Filter:** one knob on the repeats, open in the middle; left a low-pass to 250 Hz, right a high-pass to 4 kHz.
+    It filters every repeat and again on each pass, and stays active in Freeze.
+  - **Freeze:** closes the echo's input and loops what is in it endlessly (feedback 1, Tone and Drive out, Filter
+    in). Echo Beat still works while frozen. Not saved in presets.
+  - **Echo Beat 1/32** at the front of the list (REMIX and ECHO). Saves from before 1.5 are moved up one on load, so
+    their Echo Beat stays the same.
+  - **Tape / Skip** for Free mode: Tape glides (as in 1.4), Skip jumps fast in pitch and rhythm, T3 Free Run style.
+- **Isolator First:** the isolator works as if it sat in a slot before RMXXXL: its kills also cut the dry signal
+  Release falls back to. Kill all three and everything is silent, Release on or off, while the effect tails ring on.
+  Off by default (as before); not saved in presets.
+- Four new parameters, appended after the existing ones.
+
+## 1.4.0
+- **ECHO page.** A new page for the echo:
+  - **Mode Sync / Free.** Sync follows Echo Beat (below). Free uses a **Time** knob in ms (20 ms to 2 s) that glides
+    like a tape echo's speed control: turn it while the repeats ring and they slide in pitch, for build-ups. Switching
+    from Sync to Free starts Time at the time you were hearing, so the switch makes no jump. The Time readout says
+    SYNC in Sync mode. Release FX Echo Out uses the Free time in Free mode.
+  - **Master-friendly controls:** Drive (tape saturation in the loop), Tone (loop low-pass, 1 to 12 kHz), Low Cut
+    (high-pass on the echo's input, 20 to 600 Hz, default 120 Hz so a master's kick and bass stay dry), Wow (wow and
+    flutter depth), Width (0 to 200 %) and Duck (the repeats dip while the music plays and bloom in the gaps).
+  - **Echo Thru Release:** with it On, Release cuts the effect chain to dry but the echo keeps ringing on top, so a
+    build-up can end on Release with its repeats carrying on. Off by default (Release cuts everything, as before);
+    Panic always clears the echo.
+  - Nine new parameters, appended after the existing ones: saved projects and presets load as before, with the new
+    controls at their defaults.
+- **Echo: smooth beat changes for live play.** Changing Echo Beat (or a tempo jump) no longer drags the delay time
+  across the repeats, which bent their pitch and pulled them off the beat. The echo now has two read heads and
+  crossfades from the old length to the new one in about 46 ms: the repeats already ringing keep their pitch and stay on
+  the beat grid, even with the feedback pushed up. Small tempo drift still glides, slowly enough to stay pitch-stable.
+- **Echo: more analog.** Soft tape-style saturation in the loop (high feedback warms up and compresses instead of
+  clipping), each repeat a little darker, a light wow and flutter that wanders slightly differently left and right, and
+  a 4-point interpolated read so the highs survive the movement.
+- **Gen2 (aarch64) build** for the MPC Live III and other 64-bit units (`ARCH=aarch64 ./build.sh`); on Gen2 the samples
+  and presets folders go on the drive the plugin is installed on.
+
 ## 1.3.0
 Asked for in a GitHub issue (benja0496-cmd), plus the bigger knobs and text.
 - **EQ Kills:** Kill Low, Kill Mid and Kill High buttons under the Low / Mid / High knobs on REMIX cut a band to zero

@@ -161,6 +161,285 @@ int main() {
   double quiet = run(d, sig, 100, -1);
   check(quiet < 0.001, "echo decays to silence", quiet);
 
+  // ---------------------------------------------------------------- echo page (1.4): Free mode and the tone controls
+  {
+    E->get_param(d, "echo_time_display", buf, sizeof buf);
+    check(!strcmp(buf, "SYNC"), "Time reads SYNC in Sync mode", 0);
+    set(d, "echo_mode", 1);   // Sync -> Free: Time starts at the 1/4 you were hearing (120 BPM = 500 ms)
+    E->get_param(d, "echo_time", buf, sizeof buf);
+    check(fabs(atof(buf) - 500.0) < 1.0, "Sync -> Free starts Time at the synced time", atof(buf));
+    E->get_param(d, "echo_time_display", buf, sizeof buf);
+    check(!strcmp(buf, "500 ms"), "Time reads 500 ms in Free mode", 0);
+    set(d, "echo_send", 0.8); set(d, "echo_fb", 0.9);
+    run(d, sig, 100, 1000);
+    // a build-up: Time swept 500 -> 40 ms while the loop runs hot; stays finite and below clip
+    double peak = 0.0;
+    for (int k = 0; k <= 40; ++k) {
+      set(d, "echo_time", 500.0 - 11.5 * k);
+      int16_t in[kBlock * 2], out[kBlock * 2];
+      for (int b = 0; b < 8; ++b) {
+        sig.Sine(in, kBlock, 1000, 0.3);
+        E->process(d, in, out, kBlock);
+        for (int i = 0; i < kBlock * 2; ++i) peak = fmax(peak, fabs(out[i] / 32768.0));
+      }
+    }
+    double hot = run(d, sig, 200, -1);
+    check(isfinite(hot) && peak < 1.0, "Free sweep with feedback 0.9 stays finite, below clip", peak);
+    set(d, "echo_send", 0); set(d, "echo_fb", 0.45);
+    run(d, sig, 3000, -1);
+    set(d, "echo_mode", 0);
+    set(d, "echo_time", 375);
+
+    // Low Cut: a 60 Hz echo tail at 600 Hz Low Cut is far quieter than at 20 Hz (off)
+    double lc[2];
+    const double cuts[2] = { 20, 600 };
+    for (int k = 0; k < 2; ++k) {
+      set(d, "echo_lowcut", cuts[k]); set(d, "echo_send", 1); set(d, "echo_fb", 0);
+      run(d, sig, 120, 60);
+      lc[k] = run(d, sig, 150, -1, 0.3, 100);   // the first repeat, input silent
+      set(d, "echo_send", 0);
+      run(d, sig, 2000, -1);
+    }
+    check(lc[1] < lc[0] * 0.25, "Low Cut 600 Hz keeps a 60 Hz echo out", lc[1] / lc[0]);
+    set(d, "echo_lowcut", 120); set(d, "echo_fb", 0.45);
+
+    // Width 0: the repeats are mono; Width 200: wider than recorded
+    double side[2];
+    const double widths[2] = { 0, 200 };
+    for (int k = 0; k < 2; ++k) {
+      set(d, "echo_width", widths[k]); set(d, "echo_send", 1);
+      run(d, sig, 120, 0);   // stereo noise in
+      set(d, "echo_send", 0);
+      int16_t in[kBlock * 2], out[kBlock * 2];
+      memset(in, 0, sizeof in);
+      double sa = 0, ma = 0;
+      for (int b = 0; b < 140; ++b) {   // skip the first 40 blocks: the dry noise's own tail (limiter look-ahead)
+        E->process(d, in, out, kBlock);
+        if (b < 40) continue;
+        for (int i = 0; i < kBlock; ++i) { double L = out[2 * i] / 32768.0, R = out[2 * i + 1] / 32768.0; sa += (L - R) * (L - R); ma += (L + R) * (L + R); }
+      }
+      side[k] = sqrt(sa / (ma + 1e-12));
+      run(d, sig, 3000, -1);
+    }
+    check(side[0] < 0.01 && side[1] > 1.2, "Width 0 is mono, Width 200 is wide (side/mid)", side[1]);
+    set(d, "echo_width", 100);
+
+    // Duck: under a steady input the repeats dip, so dry + echo is quieter with Duck up
+    double du[2];
+    for (int k = 0; k < 2; ++k) {
+      set(d, "echo_duck", k); set(d, "echo_send", 0.8); set(d, "echo_fb", 0.6);
+      du[k] = run(d, sig, 400, 0, 0.3, 200);
+      set(d, "echo_send", 0);
+      run(d, sig, 3000, -1);
+    }
+    check(du[1] < du[0] * 0.9, "Duck lowers the repeats under the dry signal", du[1] / du[0]);
+    set(d, "echo_duck", 0); set(d, "echo_fb", 0.45);
+
+    // Echo Thru Release: Release cuts the chain to dry, the echo keeps ringing (Off: Release cuts the echo too)
+    double thru[2];
+    for (int k = 0; k < 2; ++k) {
+      // a switch flips on any set (a Q-Link turn): set it only when it must change, outside a gesture
+      E->get_param(d, "echo_thru", buf, sizeof buf);
+      if (atoi(buf) != k) { run(d, sig, 20, -1); set(d, "echo_thru", k); }
+      set(d, "echo_send", 0.8); set(d, "echo_fb", 0.7);
+      run(d, sig, 150, 1000);
+      set(d, "echo_send", 0);
+      set(d, "release", 1);
+      run(d, sig, 20, -1);   // the 5 ms cut
+      thru[k] = run(d, sig, 150, -1, 0.3, 120);
+      set(d, "release", 0);
+      run(d, sig, 3000, -1);
+    }
+    check(thru[0] < 0.001 && thru[1] > 0.01, "Echo Thru: the repeats ring on through Release", thru[1]);
+    E->get_param(d, "echo_thru", buf, sizeof buf);
+    if (atoi(buf) != 0) { run(d, sig, 20, -1); set(d, "echo_thru", 0); }
+    set(d, "echo_fb", 0.45);
+  }
+
+  // ---------------------------------------------------------------- 1.5: Delay T3-style echo and Isolator First
+  {
+    // a switch flips on any set (a Q-Link turn): set it only when it must change, outside a gesture
+    auto sw = [&](const char* key, int want) {
+      E->get_param(d, key, buf, sizeof buf);
+      if (atoi(buf) != want) { run(d, sig, 20, -1); set(d, key, want); }
+    };
+    // Echo Beat: older saves (no 1.5 keys) are moved up one, so 1/4 stays 1/4
+    {
+      void* d2 = E->create(NULL);
+      E->set_param(d2, "state", "echo_div=3;echo_send=0.2;");
+      E->get_param(d2, "echo_div", buf, sizeof buf);
+      check(atoi(buf) == 4, "an older save's Echo Beat 1/4 loads as 1/4", atof(buf));
+      E->set_param(d2, "state", "echo_div=3;echo_filter=0;");
+      E->get_param(d2, "echo_div", buf, sizeof buf);
+      check(atoi(buf) == 3, "a 1.5 save's Echo Beat loads as saved", atof(buf));
+      E->destroy(d2);
+    }
+    // 1/32 rings and stays finite with high feedback
+    set(d, "echo_div", 0); set(d, "echo_send", 0.8); set(d, "echo_fb", 0.9);
+    double r32 = run(d, sig, 300, 0);
+    check(isfinite(r32) && r32 > 0.01, "Echo Beat 1/32 rings", r32);
+    set(d, "echo_send", 0); set(d, "echo_fb", 0.45); set(d, "echo_div", 4);
+    run(d, sig, 3000, -1);
+
+    // Freeze: with feedback low, a frozen loop keeps ringing (no decay, no growth) and lets nothing new in
+    set(d, "echo_send", 0.8); set(d, "echo_fb", 0.3);
+    run(d, sig, 200, 1000);
+    sw("echo_freeze", 1);
+    double f1 = run(d, sig, 200, -1, 0.3, 100);
+    double f2 = run(d, sig, 800, -1, 0.3, 100);
+    double fin = run(d, sig, 100, 0, 0.3, 50);   // noise arrives: it must not enter the loop
+    double f3 = run(d, sig, 200, -1, 0.3, 100);
+    check(f1 > 0.01 && f2 > f1 * 0.7 && f2 < f1 * 1.3 && f3 < f1 * 1.3, "Freeze holds the loop, no decay or growth", f2 / f1);
+    (void)fin;
+    sw("echo_freeze", 0);
+    double f4 = run(d, sig, 800, -1, 0.3, 100);
+    check(f4 < f1 * 0.05, "Freeze off: the loop decays again", f4 / f1);
+    set(d, "echo_send", 0); set(d, "echo_fb", 0.45);
+    run(d, sig, 3000, -1);
+
+    // Echo Filter: full left (low-pass 250 Hz) keeps a 5 kHz echo out; the readout says what it does
+    double ef[2];
+    const double fpos[2] = { 0, -1 };
+    for (int k = 0; k < 2; ++k) {
+      set(d, "echo_filter", fpos[k]); set(d, "echo_send", 1); set(d, "echo_fb", 0);
+      run(d, sig, 200, 5000);
+      ef[k] = run(d, sig, 150, -1, 0.3, 100);
+      set(d, "echo_send", 0);
+      run(d, sig, 2000, -1);
+    }
+    check(ef[1] < ef[0] * 0.05, "Echo Filter left cuts a 5 kHz echo", ef[1] / ef[0]);
+    E->get_param(d, "echo_filter_display", buf, sizeof buf);
+    check(!strncmp(buf, "LP", 2), "Echo Filter left reads LP", 0);
+    set(d, "echo_filter", 0);
+    E->get_param(d, "echo_filter_display", buf, sizeof buf);
+    check(!strcmp(buf, "OPEN"), "Echo Filter centre reads OPEN", 0);
+    set(d, "echo_fb", 0.45);
+
+    // Free, Skip style: a hot sweep stays finite and below clip
+    set(d, "echo_mode", 1); set(d, "echo_style", 1); set(d, "echo_send", 0.8); set(d, "echo_fb", 0.9);
+    double pk = 0.0;
+    for (int k = 0; k <= 30; ++k) {
+      set(d, "echo_time", k % 2 ? 60.0 : 500.0);
+      int16_t in[kBlock * 2], out[kBlock * 2];
+      for (int b = 0; b < 10; ++b) {
+        sig.Sine(in, kBlock, 1000, 0.3);
+        E->process(d, in, out, kBlock);
+        for (int i = 0; i < kBlock * 2; ++i) pk = fmax(pk, fabs(out[i] / 32768.0));
+      }
+    }
+    check(pk < 1.0, "Free Skip jumps with feedback 0.9 stay below clip", pk);
+    set(d, "echo_send", 0); set(d, "echo_fb", 0.45); set(d, "echo_style", 0); set(d, "echo_mode", 0);
+    run(d, sig, 3000, -1);
+
+    // Isolator First: all three kills and Release on cut everything (Off: Release brings back the full dry)
+    double iso[2];
+    for (int k = 0; k < 2; ++k) {
+      sw("iso_first", k);
+      sw("kill_low", 1); sw("kill_mid", 1); sw("kill_high", 1); sw("release", 1);
+      run(d, sig, 100, 0);
+      iso[k] = run(d, sig, 100, 0, 0.3, 50);
+      sw("release", 0); sw("kill_low", 0); sw("kill_mid", 0); sw("kill_high", 0);
+      run(d, sig, 200, -1);
+    }
+    check(iso[0] > 0.05 && iso[1] < 0.003, "Isolator First: kills also cut what Release falls back to", iso[1]);
+    sw("iso_first", 0);
+
+    // Kill Buttons Momentary: a kill follows the button (1 pressed, 0 released), even for a 20 ms micro-cut;
+    // Release keeps toggling
+    set(d, "kill_buttons", 1);
+    run(d, sig, 20, -1);
+    set(d, "kill_low", 1);
+    E->get_param(d, "kill_low", buf, sizeof buf); int on1 = atoi(buf);
+    run(d, sig, 7, 0);   // ~20 ms
+    set(d, "kill_low", 0);
+    E->get_param(d, "kill_low", buf, sizeof buf); int off1 = atoi(buf);
+    set(d, "kill_low", 1); set(d, "kill_low", 0);   // two taps in a row: no gesture lock in Momentary
+    E->get_param(d, "kill_low", buf, sizeof buf); int off2 = atoi(buf);
+    check(on1 == 1 && off1 == 0 && off2 == 0, "Kill Buttons Momentary: the kill follows the button, micro-cuts too", 0);
+    run(d, sig, 200, -1);
+    set(d, "release", 1);
+    E->get_param(d, "release", buf, sizeof buf); int r1 = atoi(buf);
+    run(d, sig, 200, -1);
+    set(d, "release", 0);   // Toggle: a second value 0 right after a press does not matter, the next press flips
+    E->get_param(d, "release", buf, sizeof buf); int r2 = atoi(buf);
+    check(r1 == 1 && r2 == 0, "Kill Buttons does not change Release", r2);
+
+    // 1.5.1: micro-cuts on a bass tone don't click (4 ms S-curve): the energy above 2 kHz stays near the uncut tone's
+    double hf[2];
+    set(d, "kill_buttons", 1);   // Momentary: kill_low takes each value as sent
+    for (int k = 0; k < 2; ++k) {
+      int16_t in[kBlock * 2], out[kBlock * 2];
+      double e = 0, l1 = 0, l2 = 0, l3 = 0; const double a = 1 - exp(-2 * M_PI * 2000 / 44100.0);
+      long t = 0;
+      for (int b = 0; b < 44100 * 3 / kBlock; ++b) {
+        long ms = (long)b * kBlock * 1000 / 44100;
+        set(d, "kill_low", (k == 1 && ms % 300 < 40) ? 1 : 0);
+        for (int i = 0; i < kBlock; ++i, ++t) {
+          double x = 0.5 * sin(2 * M_PI * 60 * t / 44100.0) + 0.3 * sin(2 * M_PI * 120 * t / 44100.0);
+          in[2 * i] = in[2 * i + 1] = (int16_t)(x * 32767 * 0.6);
+        }
+        E->process(d, in, out, kBlock);
+        for (int i = 0; i < kBlock; ++i) {
+          double y = out[2 * i] / 32768.0;
+          l1 += a * (y - l1); double h1 = y - l1; l2 += a * (h1 - l2); double h2 = h1 - l2; l3 += a * (h2 - l3);
+          if (b > 20) e += (h2 - l3) * (h2 - l3);
+        }
+      }
+      hf[k] = e;
+    }
+    set(d, "kill_low", 0); set(d, "kill_buttons", 0);
+    check(hf[1] < hf[0] * 4.0, "Kill micro-cuts on a bass tone don't click", hf[1] / hf[0]);
+    // 1.5.3: the same with the filter high-passing the bass away: the kill adds no tick above it
+    {
+      set(d, "kill_buttons", 1); set(d, "filter", 0.45);   // high-pass
+      double fh[2];
+      for (int k = 0; k < 2; ++k) {
+        int16_t in[kBlock * 2], out[kBlock * 2];
+        double e = 0, l1 = 0, l2 = 0, l3 = 0; const double a = 1 - exp(-2 * M_PI * 1500 / 44100.0);
+        long t = 0;
+        for (int b = 0; b < 44100 * 3 / kBlock; ++b) {
+          long ms = (long)b * kBlock * 1000 / 44100;
+          set(d, "kill_low", (k == 1 && ms % 300 < 40) ? 1 : 0);
+          for (int i = 0; i < kBlock; ++i, ++t) {
+            double x = 0.6 * sin(2 * M_PI * 55 * t / 44100.0) + 0.3 * sin(2 * M_PI * 110 * t / 44100.0);
+            in[2 * i] = in[2 * i + 1] = (int16_t)(x * 32767 * 0.6);
+          }
+          E->process(d, in, out, kBlock);
+          for (int i = 0; i < kBlock; ++i) {
+            double y = out[2 * i] / 32768.0;
+            l1 += a * (y - l1); double h1 = y - l1; l2 += a * (h1 - l2); double h2 = h1 - l2; l3 += a * (h2 - l3);
+            if (b > 40) e += (h2 - l3) * (h2 - l3);
+          }
+        }
+        fh[k] = e;
+      }
+      set(d, "kill_low", 0); set(d, "kill_buttons", 0); set(d, "filter", 0);
+      run(d, sig, 300, -1);
+      check(fh[1] < fh[0] * 3.0 + 1e-6, "Kill micro-cuts under a high-pass filter don't tick", fh[1] / (fh[0] + 1e-12));
+    }
+    // test build: LR4 crossover still kills its band and passes the rest; every Kill Fade setting runs clean
+    {
+      set(d, "iso_xover", 1);
+      run(d, sig, 50, 1000);
+      double pass1k = run(d, sig, 100, 1000, 0.3, 50);
+      set(d, "kill_buttons", 1); set(d, "kill_low", 1);
+      run(d, sig, 50, 80);
+      double low80 = run(d, sig, 100, 80, 0.3, 50);
+      set(d, "kill_low", 0); set(d, "kill_buttons", 0);
+      check(pass1k > 0.15 && low80 < 0.02, "LR4: Kill Low removes 80 Hz, 1 kHz passes", low80);
+      set(d, "iso_xover", 0);
+      bool ok = true;
+      for (int f = 0; f < 6; ++f) {
+        set(d, "kill_fade", f); set(d, "kill_buttons", 1);
+        for (int k = 0; k < 6; ++k) { set(d, "kill_low", k % 2); double v = run(d, sig, 10, 80); ok = ok && isfinite(v); }
+        set(d, "kill_low", 0); set(d, "kill_buttons", 0);
+      }
+      set(d, "kill_fade", 4);
+      check(ok, "every Kill Fade setting runs", 0);
+    }
+    set(d, "kill_buttons", 0);
+  }
+
   // ---------------------------------------------------------------- reverbs, each type
   const char* names[3] = { "Plate", "Room", "Hall" };
   for (int t = 0; t < 3; ++t) {

@@ -25,7 +25,7 @@ def opt(key, name, options, default=0, **kw):
     # short turn raced through a list (Force test of 1.1.1). Lists step once per 3 nudges, and the engine also holds
     # each one-step move to one per 0.2 s. On/off switches take every nudge: the engine flips them once per turn.
     p = {"key": key, "name": name, "options": list(options), "default": default}
-    if len(options) > 2 or key in ("kill_mode", "switch_mode"):
+    if len(options) > 2 or key in ("kill_mode", "switch_mode", "echo_mode", "echo_style", "kill_buttons"):
         p["qlink_ticks"] = 3
     p.update(kw)
     return p
@@ -47,7 +47,7 @@ SECTIONS = [
         knob("filter", "Filter", -1.0, 1.0, 0.0, dynamic_display=True),
         knob("filter_res", "Res", 0.0, 1.0, 0.25, dynamic_display=True),
         knob("echo_send", "Echo"),
-        opt("echo_div", "Echo Beat", ["1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 Bar"], 3),
+        opt("echo_div", "Echo Beat", ["1/32", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 Bar"], 4),
         opt("release_fx", "Release FX", ["Echo Out", "Vinyl Brake", "Backspin"], 1),
         opt("release", "Release", ONOFF, 0),   # 1.2: the kill switch (was a trigger, now Release FX Go)
     ]),
@@ -148,6 +148,43 @@ SECTIONS = [
         opt("kill_high", "Kill High", ONOFF, 0),
         opt("switch_mode", "Switch Mode", ["Toggle", "Momentary"], 0),
         opt("panic_recall", "Panic Recall", ["Factory", "Last Used"] + [str(i) for i in range(1, 17)], 0),
+    ]),
+    # 1.4: the ECHO page. Sync (Echo Beat, crossfades on a change) or Free (Time in ms, glides like a tape echo's speed
+    # knob, for build-ups), and master-friendly tone controls. The defaults keep the 1.3.1 sound, plus a 120 Hz Low Cut
+    # and a touch of Drive.
+    ("Echo", [
+        opt("echo_mode", "Echo Mode", ["Sync", "Free"], 0),
+        knob("echo_time", "Time", 20.0, 2000.0, 375.0, "ms", display="int", dynamic_display=True),
+        knob("echo_drive", "Drive", default=0.25),
+        knob("echo_tone", "Tone", 1000.0, 12000.0, 4800.0, "Hz", display="int"),
+        knob("echo_lowcut", "Low Cut", 20.0, 600.0, 120.0, "Hz", display="int"),
+        knob("echo_wow", "Wow", default=0.3),
+        knob("echo_width", "Width", 0.0, 200.0, 100.0, "%", display="int"),
+        knob("echo_duck", "Duck", default=0.0),
+    ]),
+    # 1.4: Echo Thru Release. On: Release cuts the effect chain to dry but the echo keeps ringing on top, so a build-up
+    # can end on Release with its repeats carrying on. Panic still clears it.
+    ("Echo Thru", [
+        opt("echo_thru", "Echo Thru Release", ONOFF, 0),
+    ]),
+    # 1.5 (Delay T3-style and Isolator First): a bipolar loop filter, Freeze, the Free mode style, and the isolator
+    # moved in front of everything, so its kills also cut the dry signal Release falls back to (like an EQ in the
+    # slot before RMXXXL). Echo Beat gains 1/32 at the front (older saves are moved up one on load).
+    ("T3 and Isolator First", [
+        knob("echo_filter", "Echo Filter", -1.0, 1.0, 0.0, dynamic_display=True),
+        opt("echo_freeze", "Echo Freeze", ONOFF, 0),
+        opt("echo_style", "Free Style", ["Tape", "Skip"], 0),
+        opt("iso_first", "Isolator First", ONOFF, 0),
+    ]),
+    # 1.5.1: Kill Buttons, Toggle / Momentary for the three isolator kills only (Switch Mode still sets Release and
+    # the kills together). Momentary: the kill follows the controller button, on while it is held, for micro-cuts.
+    ("Kill Buttons", [
+        opt("kill_buttons", "Kill Buttons", ["Toggle", "Momentary"], 0),
+    ]),
+    # Kills page (1.6): how long a kill takes (Low; Mid half of it, High a third) and the crossover type.
+    ("Kills", [
+        opt("kill_fade", "Kill Fade", ["2 ms", "5 ms", "10 ms", "20 ms", "25 ms", "30 ms"], 4),
+        opt("iso_xover", "Isolator Crossover", ["LR8", "LR4"], 0),
     ]),
 ]
 

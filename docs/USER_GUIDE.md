@@ -23,7 +23,7 @@ Status: version 1.3.0, tested on an Akai Force (MPC OS 3.9.1 with MockbaMod). It
 
 **Scene FX** are the heart of it. **Build Up** raises a high-pass filter, feeds the echo and reverb and brings in a noise riser. **Break Down** closes a low-pass filter and washes the sound into echo and reverb. One knob each moves all of those at once.
 
-The plugin has five pages: **REMIX** (the performance page), **CLOUDS**, **REVERB / PADS**, **PADS** and **SETUP**. It follows the MPC's tempo, and saves and recalls all settings with the project.
+The plugin has seven pages: **REMIX** (the performance page), **ECHO**, **CLOUDS**, **REVERB / PADS**, **PADS** and **SETUP**. It follows the MPC's tempo, and saves and recalls all settings with the project.
 
 ## Installation
 
@@ -68,7 +68,7 @@ Each page has a top row and a bottom row of controls. Turn knobs on the touchscr
 | Filter | Centre = off. Left = low-pass sweeping down, right = high-pass sweeping up |
 | Resonance | Filter resonance, Q 0.4 to 4 (automatically limited when both filters are close) |
 | Echo | Echo send amount |
-| Echo Beat | Echo time: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4 or 1 bar, following the MPC tempo (button row) |
+| Echo Beat | Echo time: 1/32, 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4 or 1 bar, following the MPC tempo (button row). Changing it crossfades to the new time in ~46 ms: the repeats keep their pitch and stay on the beat |
 | Reverb | Reverb send amount (type and character are set on the REVERB page) |
 | Release (ON / OFF) | The kill switch. **On**: the whole effect goes to the dry input and stays dry. **Off**: the effects come back exactly as they were. It never moves a knob |
 | Hard / Smooth | How Release switches. **Hard**: an instant cut (5 ms, no click). **Smooth**: a fade over **Beats**, both ways |
@@ -78,11 +78,11 @@ Each page has a top row and a bottom row of controls. Turn knobs on the touchscr
 | Beats | Length of the Release FX and of a Smooth Release: 1/2, 1, 2 or 4 beats |
 | RELEASE FX (button) | Fires the selected Release FX |
 | PANIC | Back to factory settings at once (see below) |
-| Feedback | Echo feedback; Build Up and Break Down add more on top |
+| Feedback | Echo feedback; Build Up and Break Down add more on top. The loop saturates softly like tape, so high feedback gets warm and dense instead of clipping |
 
 On the screen some knob names are shortened to fit the larger text: Build Up is **BUILD**, Break Down is **BREAK**, Resonance is **RES**, Feedback is **FDBACK** and Reverb is **VERB**. Other pages use the same kind of short names (CL VERB, PAD LVL, PAD TUN, LO XOV, HI XOV, BLD HPF, BRK LPF, LIM DRV, RISE T, RISE D). They are the same controls as described here.
 
-The lower half is one panel of big buttons: **Echo Beat** (1/16 to 1 bar), **Release FX** and **Beats**, then the
+The lower half is one panel of big buttons: **Echo Beat** (1/32 to 1 bar), **Release FX** and **Beats**, then the
 **RELEASE FX** and **PANIC** buttons. The riser's Noise amount, Tune and Duck are on SETUP (and Noise on a REMIX Q-Link).
 
 While Release is on, the effects keep running underneath (echoes keep repeating, the reverb keeps ringing), so switching it off drops you straight back into the mix as it was. The pads are not muted: you can keep playing them over the dry signal.
@@ -90,6 +90,32 @@ While Release is on, the effects keep running underneath (echoes keep repeating,
 After the **RELEASE FX** button, Build Up and Break Down are latched off, like the RMX snapping back to dry. Turn both knobs back to zero to re-arm them.
 
 **PANIC** puts every effect control back to its factory value (as a freshly installed RMXXXL, whatever the project saved), switches Release off, stops the pads and rolls, and clears every echo, reverb and release tail. It is clean: the effects crossfade out to the dry signal in 5 ms, everything resets behind it, and the effects fade back in over 5 ms, so the sound keeps passing the whole time and the limiter keeps running. Your pad setup stays: each pad's sound and envelope, Pad Level, Pad Tune, Roll Beat and MIDI Root, and the preset slot.
+
+### ECHO
+
+![ECHO](img/echo.png)
+
+The echo in depth. ECHO, FDBACK and ECHO BEAT are the same controls as on REMIX.
+
+| Control | What it does |
+| --- | --- |
+| Mode | **Sync**: the echo time is Echo Beat at the MPC tempo. Changing it crossfades to the new time in ~46 ms, so the repeats keep their pitch and stay on the beat. **Free**: the time is the TIME knob, in ms, and it glides like a tape echo's speed control: turn it while the repeats ring and they slide in pitch, for build-ups. Going from Sync to Free starts TIME at the time you were hearing, so the switch itself makes no jump |
+| Tape / Skip | How Free mode follows TIME. **Tape**: a smooth glide, the repeats slide in pitch. **Skip**: fast jumps of pitch and rhythm, like Traktor's Delay T3 in Free Run |
+| Time | Free mode echo time, 20 ms to 2 s (reads SYNC in Sync mode) |
+| Drive | Tape saturation in the loop: 0 is clean, higher rounds the peaks off and makes high feedback warm and dense |
+| Tone | Low-pass in the loop, 1 to 12 kHz: lower is darker, and each repeat gets darker than the last |
+| Low Cut | High-pass on what goes into the echo, 20 to 600 Hz (default 120 Hz): on the master, the kick and bass stay dry and tight while the rest echoes |
+| Wow | Wow and flutter: a slow and a fast pitch wander, slightly different left and right (0 = none) |
+| Filter | Delay T3-style filter on the repeats, open in the middle (OPEN): left is a low-pass down to 250 Hz, right a high-pass up to 4 kHz. It acts on every repeat and again on each pass, so the echo gets thinner or darker as it rings. It stays active in Freeze |
+| Width | Stereo width of the repeats: 0 % mono, 100 % as recorded, 200 % extra wide |
+| Duck | Lowers the repeats while the music plays and lets them bloom in the gaps, so a master stays clear |
+| Freeze | **On**: closes the echo's input and loops what is in it, endlessly (feedback goes to 1, Tone and Drive step out, only Filter stays). Echo Beat still works while frozen, for stutters and mash-ups. Off lets it decay and new sound in again. Not saved in presets |
+| Iso First | **On**: the isolator works as if it sat in a slot before RMXXXL. Its kills also cut the dry signal RELEASE falls back to, so killing all three bands silences everything, RELEASE on or off, while the echo and reverb tails ring on (with ECHO THRU on, even through RELEASE). **Off** (default): RELEASE brings back the full dry input. Not saved in presets |
+| Echo Thru | **On**: when RELEASE cuts the effect chain to dry, the echo keeps ringing on top. End a build-up on RELEASE and the repeats carry on and fade by themselves. **Off** (default): RELEASE cuts the echo with everything else. PANIC always clears it |
+
+For a Delay T3-style cut: ECHO and FDBACK at about half, hit FREEZE at the end of a phrase, play with Echo Beat and FILTER, then let go of FREEZE.
+
+For a build-up: Mode **Free**, ECHO and FDBACK up, then turn TIME down from a beat to a few tens of ms. The repeats tighten and climb in pitch; the loop's saturation keeps them from blowing up. Build Up adds echo send and feedback on top.
 
 ### CLOUDS
 
@@ -158,6 +184,20 @@ Each pad can play its built-in drum or one of 16 sample slots. The slots are the
 3. On the PADS page, tap **Reload**, pick a pad with **Edit Pad**, and choose its slot under **Sound**.
 
 Supported: WAV, 8/16/24/32-bit or 32-bit float, mono or stereo, any sample rate, up to 10 seconds each (longer files are cut). The folder is outside the plugin folder, so your samples survive plugin updates and reinstalls.
+
+### KILLS
+
+![KILLS](img/kills.png)
+
+How the isolator kills behave, with the isolator, its kills and FILTER on the same page.
+
+| Control | What it does |
+| --- | --- |
+| Kill Fade | How long a kill takes: 2, 5, 10, 20, 25 (default) or 30 ms for LOW; MID takes half of it, HIGH a third. A longer fade is cleaner on a big bass note (no tick through a high-passed FILTER); 20 to 30 ms still cuts a kick dry |
+| Crossover | **LR8**: steep Linkwitz-Riley 8th order (Mixxx's isolator, as before). **LR4**: gentler 4th order, as on many DJ mixers, less ringing near the crossover points |
+| Buttons | **Toggle**: each press switches a kill on or off. **Moment.**: a kill is on only while its button is held, for micro-cuts (set the MIDI Learn mapping to momentary too). Release is not affected |
+
+None of these is saved in presets.
 
 ### SETUP
 
@@ -269,6 +309,13 @@ Which of the two you get depends on the Q-Link mode selected on the device. Choo
 | 1 (top) | Build Up | Break Down | Filter | Resonance | Echo | Feedback | Reverb | Release |
 | 2 (bottom) | Low | Mid | High | Echo Beat | Release FX | Beats | Hard / Smooth | — |
 
+**ECHO**
+
+| Bank | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (top) | Mode | Echo | Time | Feedback | Drive | Tone | Low Cut | Wow |
+| 2 (bottom) | Echo Beat | Echo Thru | Freeze | Iso First | Tape / Skip | Filter | Width | Duck |
+
 **CLOUDS**
 
 | Bank | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
@@ -291,6 +338,13 @@ Which of the two you get depends on the Q-Link mode selected on the device. Choo
 | 2 (bottom) | Edit Pad | Sound | Attack | Decay | Sustain | Release | Roll Beat | — |
 
 The ADSR Q-Links follow the selected pad, the same as the knobs on screen.
+
+**KILLS**
+
+| Bank | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (top) | Kill Fade | Crossover | Buttons | — | — | — | — | — |
+| 2 (bottom) | Low | Mid | High | Kill Low | Kill Mid | Kill High | Filter | — |
 
 **SETUP**
 

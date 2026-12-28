@@ -38,6 +38,7 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <new>
+#include "plugin_dir.h"
 
 #include "clouds/dsp/granular_processor.h"
 #include "extra/ScopedDenormalDisable.hpp"
@@ -72,7 +73,7 @@ const int kRvClouds = 3;
 
 const ReverbApi* const kReverbs[kNumReverbs] = { &kPlateReverb, &kRoomReverb, &kHallReverb };
 
-const float kEchoBeats[8] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
+const float kEchoBeats[9] = { 0.125f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };   // 1/32 .. 1 bar
 const float kReleaseBeats[4] = { 0.5f, 1.0f, 2.0f, 4.0f };
 const float kRollBeats[5] = { 0.5f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f, 0.125f };
 
@@ -186,6 +187,8 @@ struct Instance {
   float bl[kSub], br[kSub];          // working buffers
   float sl[kSub], sr[kSub];          // sends
   float dl[kSub], dr[kSub];          // dry input (after In Gain), for Release
+  float el[kSub], er[kSub];          // the echo's own output this sub-block, for Echo Thru Release
+  float kill_g[3];                   // Kill Low / Mid / High fade, 0 open .. 1 killed (S-curve, no click)
   float wl[kSub], wr[kSub];          // reverb wet
 };
 
@@ -307,6 +310,22 @@ void* Create(const char* data_dir) {
   s->load_slot = -1;
   s->last_slot = -1;
   snprintf(s->sample_dir, sizeof s->sample_dir, "%s", data_dir ? data_dir : "/sdcard/RMXXXL Samples");
+  if (data_dir) {   // Gen2 (MPC Live III...) has no /sdcard: use the drive the plugin sits on, e.g. /nvme/RMXXXL Samples
+    char parent[512];
+    const char* slash = strrchr(s->sample_dir, '/');
+    int plen = slash ? static_cast<int>(slash - s->sample_dir) : 0;
+    struct stat st;
+    snprintf(parent, sizeof parent, "%.*s", plen, s->sample_dir);
+    if (plen > 0 && stat(parent, &st) != 0) {
+      char here[512];   // <drive>/Synths/<plugin folder>
+      if (mpc_plugin_dir(here, sizeof here)) {
+        for (int up = 0; up < 2; up++) { char* p = strrchr(here, '/'); if (p && p != here) *p = 0; }
+        char leaf[256];   // "/RMXXXL Samples" (copied first: slash points into sample_dir)
+        snprintf(leaf, sizeof leaf, "%s", slash);
+        snprintf(s->sample_dir, sizeof s->sample_dir, "%s%s", here, leaf);
+      }
+    }
+  }
   {   // presets live beside the sample folder: "<parent>/RMXXXL Presets"
     const char* slash = strrchr(s->sample_dir, '/');
     int parent = slash ? static_cast<int>(slash - s->sample_dir) : 0;
@@ -450,7 +469,7 @@ void Midi(void* inst, const uint8_t* msg, int len) {
   } else if (rel == 9 || (rel >= 11 && rel <= 13)) {
     // +9 Release, +11..13 Kill Low / Mid / High. Toggle mode: each note-on flips it. Momentary mode: on while the note is held.
     int i = rel == 9 ? 0 : rel - 10;
-    if (Option(s, P_SWITCH_MODE)) s->midi_sw[i] = on ? 2 : 3;
+    if (Option(s, P_SWITCH_MODE) || (i > 0 && Option(s, P_KILL_BUTTONS))) s->midi_sw[i] = on ? 2 : 3;
     else if (on) s->midi_sw[i] = 1;
   } else if (rel == 10 && on) {
     s->trig_pending[P_PANIC] = 1;
@@ -467,7 +486,7 @@ bool IsSwitch(int p) {
   switch (p) {
     case P_RELEASE: case P_CL_ON: case P_CL_FREEZE: case P_CL_REVERSE:
     case P_ROLL_1: case P_ROLL_2: case P_ROLL_3: case P_ROLL_4:
-    case P_KILL_LOW: case P_KILL_MID: case P_KILL_HIGH:
+    case P_KILL_LOW: case P_KILL_MID: case P_KILL_HIGH: case P_ECHO_THRU: case P_ECHO_FREEZE: case P_ISO_FIRST:
       return true;
   }
   return false;
@@ -512,18 +531,23 @@ int SaveState(const Instance* s, char* buf, int buf_len) {
   return len < buf_len ? len : buf_len - 1;
 }
 
-// Not part of a preset: the kill switches (performance states), how the switches and Panic behave (controller setup),
+// Not part of a preset: the kill switches and Freeze (performance states), how the switches, Panic and the isolator
+// routing behave (controller setup),
 // the slot itself and the status readout.
 bool PresetSkips(const char* key) {
   return !strcmp(key, "release") || !strcmp(key, "preset_slot") || !strcmp(key, "preset_info") ||
          !strcmp(key, "kill_low") || !strcmp(key, "kill_mid") || !strcmp(key, "kill_high") ||
-         !strcmp(key, "switch_mode") || !strcmp(key, "panic_recall");
+         !strcmp(key, "switch_mode") || !strcmp(key, "panic_recall") || !strcmp(key, "echo_freeze") ||
+         !strcmp(key, "iso_first") || !strcmp(key, "kill_buttons") || !strcmp(key, "kill_fade") ||
+         !strcmp(key, "iso_xover");
 }
 
 // preset: a user preset (skips PresetSkips keys) rather than MPC restoring a project.
 void LoadState(Instance* s, const char* state, bool preset) {
   char item[64];
   s->loading = true;
+  // 1.5 put 1/32 in front of Echo Beat: a save without the 1.5 keys holds the old numbering, one lower
+  bool saw_echo_div = false, saw_v15 = false;
   while (*state) {
     size_t n = strcspn(state, ";");
     if (n < sizeof item) {
@@ -532,12 +556,15 @@ void LoadState(Instance* s, const char* state, bool preset) {
       char* eq = strchr(item, '=');
       if (eq) {
         *eq = 0;
+        if (!strcmp(item, "echo_div")) saw_echo_div = true;
+        if (!strcmp(item, "echo_filter")) saw_v15 = true;
         if (strcmp(item, "state") && !(preset && PresetSkips(item))) SetParam(s, item, eq + 1);
       }
     }
     state += n;
     if (*state == ';') ++state;
   }
+  if (saw_echo_div && !saw_v15) s->param[P_ECHO_DIV] = static_cast<float>(Clamp(Option(s, P_ECHO_DIV) + 1, 0, 8));
   s->loading = false;
   SelectPad(s, Option(s, P_PAD_SEL));   // the stored pad values (read last) win over the saved Edit controls
 }
@@ -573,7 +600,9 @@ void SetParam(void* inst, const char* key, const char* val) {
       return;
     }
     float old = s->param[p];
-    if (IsMomentaryTarget(p) && !s->loading && Option(s, P_SWITCH_MODE)) {
+    bool momentary = Option(s, P_SWITCH_MODE) ||
+                     (Option(s, P_KILL_BUTTONS) && (p == P_KILL_LOW || p == P_KILL_MID || p == P_KILL_HIGH));
+    if (IsMomentaryTarget(p) && !s->loading && momentary) {
       // Switch Mode "Momentary" (1.3): Release and the Kills take the value that is sent, so a controller button
       // (127 pressed, 0 released) holds them on while it is down, and one press is one action. A screen tap sends the
       // opposite of what it reads back, so it still switches.
@@ -605,6 +634,14 @@ void SetParam(void* inst, const char* key, const char* val) {
       }
     }
     s->param[p] = v;
+    if (p == P_ECHO_MODE || p == P_ECHO_DIV) {
+      // Going Sync -> Free starts Time at the echo time you were hearing, so the switch itself makes no jump.
+      if (p == P_ECHO_MODE && !s->loading && Option(s, p) == 1 && static_cast<int>(old + 0.5f) == 0) {
+        float ms = kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 8)] * 60000.0f / s->bpm;
+        s->param[P_ECHO_TIME] = Clamp(ms, kParamDefs[P_ECHO_TIME].min, kParamDefs[P_ECHO_TIME].max);
+      }
+      ++s->display_rev;   // the Time readout shows SYNC or the time
+    }
     if (p == P_PAD_SEL) {
       if (static_cast<int>(v + 0.5f) != static_cast<int>(old + 0.5f)) SelectPad(s, static_cast<int>(v + 0.5f));
     } else {
@@ -634,6 +671,15 @@ int Display(const Instance* s, int p, char* buf, int len) {
       return snprintf(buf, len, "Off");
     }
     case P_FILTER_RES: return snprintf(buf, len, "Q %.2f", rfx::ResonanceQ(v));
+    case P_ECHO_FILTER: {
+      if (fabsf(v) <= 0.02f) return snprintf(buf, len, "OPEN");
+      float fc = v > 0.0f ? 20.0f * powf(200.0f, v) : 20000.0f * powf(0.0125f, -v);
+      const char* t = v > 0.0f ? "HP" : "LP";
+      return fc >= 1000.0f ? snprintf(buf, len, "%s %.1fk", t, fc / 1000.0f) : snprintf(buf, len, "%s %.0f", t, fc);
+    }
+    case P_ECHO_TIME:
+      if (Option(s, P_ECHO_MODE) == 0) return snprintf(buf, len, "SYNC");
+      return v >= 1000.0f ? snprintf(buf, len, "%.2f s", v / 1000.0f) : snprintf(buf, len, "%.0f ms", v);
     case P_ISO_LOW: case P_ISO_MID: case P_ISO_HIGH: {
       float g = rfx::IsoGain(v);
       if (g <= 0.0f) return snprintf(buf, len, "Kill");
@@ -709,6 +755,11 @@ int GetParam(void* inst, const char* key, char* buf, int buf_len) {
 
 // ------------------------------------------------------------------------------------------------ audio
 float BeatSamples(const Instance* s) { return 60.0f / s->bpm * 44100.0f; }
+// Echo time in samples: Echo Beat at the MPC tempo (Sync) or the Time knob in ms (Free).
+float EchoDelay(const Instance* s) {
+  if (Option(s, P_ECHO_MODE) == 1) return s->param[P_ECHO_TIME] * 0.001f * 44100.0f;
+  return kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 8)] * BeatSamples(s);
+}
 
 bool TakeTrigger(Instance* s, int p) {
   if (!s->trig_pending[p]) return false;
@@ -731,7 +782,7 @@ void StartRelease(Instance* s) {
   float len = kReleaseBeats[Clamp(Option(s, P_RELEASE_LEN), 0, 3)] * BeatSamples(s);
   int kind = Clamp(Option(s, P_RELEASE_FX), 0, 2);
   // Echo Out repeats the last echo-beat of audio; a beat longer than the release is halved until it fits twice.
-  float segment = kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 7)] * BeatSamples(s);
+  float segment = EchoDelay(s);
   while (segment > len * 0.5f && segment > 2205.0f) segment *= 0.5f;
   s->tape.Start(kind, len, segment, s->param[P_ECHO_FB] + 0.25f);
   if (s->param[P_BUILD_UP] > 0.05f || s->param[P_BREAK_DOWN] > 0.05f) s->scene_latched_off = true;
@@ -974,13 +1025,34 @@ void ProcessSub(Instance* s, const int16_t* in, int16_t* out, int n) {
   }
 
   // ---- isolator
+  s->iso.SetOrder(Option(s, P_ISO_XOVER) == 1);
   s->iso.SetFreqs(s->smooth[P_ISO_LO_FREQ], s->smooth[P_ISO_HI_FREQ]);
-  // Kill Low / Mid / High (1.3) take their band to zero; the isolator ramps the gain over the sub-block (0.7 ms), so it
-  // is instant to the ear and doesn't click.
+  // Kill Low / Mid / High (1.3) take their band to zero.
+  // A kill fades on an S-curve, each band at its own speed (1.5.3): Low 10 ms, Mid 5 ms, High 3 ms. A fast fade on a
+  // big bass note spreads a few hundred Hz above it, a soft tick that a high-passed filter lets through even with no
+  // bass left; 10 ms keeps that ~6x lower and still cuts a kick dry. (1.5.2: 4 ms for all; up to 1.5.1: 0.7 ms.)
+  float kill_open[3];
+  {
+    static const int kKillParams[3] = { P_KILL_LOW, P_KILL_MID, P_KILL_HIGH };
+    // Kill Fade (1.6, KILLS page): the Low fade time; Mid takes half of it, High a third (never under 1 ms)
+    static const float kFadeMs[6] = { 2.0f, 5.0f, 10.0f, 20.0f, 25.0f, 30.0f };
+    const float low_ms = kFadeMs[Clamp(Option(s, P_KILL_FADE), 0, 5)];
+    const float fade_ms[3] = { low_ms, fmaxf(1.0f, low_ms * 0.5f), fmaxf(1.0f, low_ms * 0.3f) };
+    for (int b = 0; b < 3; ++b) {
+      const float step = static_cast<float>(n) / (fade_ms[b] * 44.1f);
+      float target = Option(s, kKillParams[b]) ? 1.0f : 0.0f;
+      s->kill_g[b] = target > s->kill_g[b] ? fminf(target, s->kill_g[b] + step) : fmaxf(target, s->kill_g[b] - step);
+      float k = s->kill_g[b];
+      kill_open[b] = 1.0f - k * k * (3.0f - 2.0f * k);
+    }
+  }
   s->iso.Process(l, r, n,
-                 Option(s, P_KILL_LOW) ? 0.0f : rfx::IsoGain(s->smooth[P_ISO_LOW]),
-                 Option(s, P_KILL_MID) ? 0.0f : rfx::IsoGain(s->smooth[P_ISO_MID]),
-                 Option(s, P_KILL_HIGH) ? 0.0f : rfx::IsoGain(s->smooth[P_ISO_HIGH]));
+                 rfx::IsoGain(s->smooth[P_ISO_LOW]) * kill_open[0],
+                 rfx::IsoGain(s->smooth[P_ISO_MID]) * kill_open[1],
+                 rfx::IsoGain(s->smooth[P_ISO_HIGH]) * kill_open[2]);
+  // Isolator First (1.5): the dry signal Release and Panic fall back to is taken after the isolator, as with an EQ in
+  // the slot before RMXXXL. Kill all three and everything is cut, Release on or off; only the effect tails ring on.
+  if (Option(s, P_ISO_FIRST)) { memcpy(s->dl, l, sizeof(float) * n); memcpy(s->dr, r, sizeof(float) * n); }
 
   // ---- filter + scene sweeps
   float lpf, hpf;
@@ -1066,11 +1138,23 @@ void ProcessSub(Instance* s, const int16_t* in, int16_t* out, int n) {
 
   // ---- echo (send)
   float beat = BeatSamples(s);
-  float echo_delay = kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 7)] * beat;
   float echo_send = Clamp(s->smooth[P_ECHO_SEND] + 0.6f * powf(build, 1.5f) + 0.5f * brk, 0.0f, 1.0f);
-  float echo_fb = Clamp(s->smooth[P_ECHO_FB] + 0.35f * build + 0.2f * brk, 0.0f, 0.92f);
-  for (int i = 0; i < n; ++i) { s->sl[i] = l[i] * echo_send; s->sr[i] = r[i] * echo_send; }
-  s->echo.Process(s->sl, s->sr, l, r, n, echo_delay, echo_fb);
+  rfx::EchoSettings es;
+  es.free = Option(s, P_ECHO_MODE) == 1;
+  es.delay = EchoDelay(s);
+  es.feedback = Clamp(s->smooth[P_ECHO_FB] + 0.35f * build + 0.2f * brk, 0.0f, 0.92f);
+  es.drive = s->smooth[P_ECHO_DRIVE];
+  es.tone = s->smooth[P_ECHO_TONE];
+  es.low_cut = s->smooth[P_ECHO_LOWCUT];
+  es.wow = s->smooth[P_ECHO_WOW];
+  es.width = s->smooth[P_ECHO_WIDTH] * 0.01f;
+  es.duck = s->smooth[P_ECHO_DUCK];
+  es.filter = s->smooth[P_ECHO_FILTER];
+  es.freeze = Option(s, P_ECHO_FREEZE) == 1;
+  es.skip = Option(s, P_ECHO_STYLE) == 1;
+  for (int i = 0; i < n; ++i) { s->sl[i] = l[i] * echo_send; s->sr[i] = r[i] * echo_send; s->el[i] = l[i]; s->er[i] = r[i]; }
+  s->echo.Process(s->sl, s->sr, l, r, n, es);
+  for (int i = 0; i < n; ++i) { s->el[i] = l[i] - s->el[i]; s->er[i] = r[i] - s->er[i]; }   // just the repeats
 
   // ---- noise riser: its band sweeps up with Build Up, shifted by Tune; Duck pumps it under the input's hits
   float noise = s->smooth[P_SCENE_NOISE] * build * build * 0.15f;
@@ -1126,14 +1210,16 @@ void ProcessSub(Instance* s, const int16_t* in, int16_t* out, int n) {
   // reset chain fades back in. The sound never stops and nothing is added to it.
   bool panic_dry = s->panic_phase == 1 || s->panic_phase == 2;
   float kill_target = (Option(s, P_RELEASE) || panic_dry) ? 1.0f : 0.0f;
+  // Echo Thru Release: the repeats are added back on top of the cut, so they ring on. Not during Panic (it clears them).
+  float thru = (Option(s, P_ECHO_THRU) && !s->panic_phase) ? 1.0f : 0.0f;
   if (s->kill_amt != kill_target || kill_target > 0.0f) {
     float ramp = (Option(s, P_KILL_MODE) && !s->panic_phase) ? kReleaseBeats[Clamp(Option(s, P_RELEASE_LEN), 0, 3)] * BeatSamples(s) : 220.5f;
     float step = 1.0f / fmaxf(ramp, 1.0f);
     for (int i = 0; i < n; ++i) {
       s->kill_amt = kill_target > s->kill_amt ? fminf(kill_target, s->kill_amt + step) : fmaxf(kill_target, s->kill_amt - step);
       float k = s->kill_amt * s->kill_amt * (3.0f - 2.0f * s->kill_amt);   // smoothstep: an even fade
-      l[i] += (s->dl[i] - l[i]) * k;
-      r[i] += (s->dr[i] - r[i]) * k;
+      l[i] += (s->dl[i] - l[i]) * k + s->el[i] * k * thru;
+      r[i] += (s->dr[i] - r[i]) * k + s->er[i] * k * thru;
     }
   }
 

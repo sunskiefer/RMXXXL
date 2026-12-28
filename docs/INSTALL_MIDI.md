@@ -35,3 +35,14 @@ and only notes from MIDI Root to MIDI Root + 10 do something.
 
 Both folders are outside the plugin folder, so updates and reinstalls keep them. The full guide is docs/USER_GUIDE.md
 in the repository: https://github.com/sunskiefer/RMXXXL
+
+### Gen2 (MPC Live III and other aarch64 units)
+
+Use the `-mpc-aarch64.zip`, not the armv7 one (the installer refuses the wrong one). Gen2 has no `/sdcard`, so give
+the installer the internal drive's plugin folder. On MPC OS 3.11 that is `/nvme/VST2 Plugins`, where other plugins live:
+
+    sh install.sh -t "/nvme/VST2 Plugins"
+
+(Any Synths folder on a drive that is not mounted `noexec` works too.) The samples and presets folders then sit on that
+same drive: `/nvme/RMXXXL Samples` and `/nvme/RMXXXL Presets`. RMXXXL is an effect: look for it in an insert slot's
+effect list (manufacturer L'Cronx), not among the instruments.

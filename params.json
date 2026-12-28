@@ -42,6 +42,7 @@
       "key": "echo_div",
       "name": "Echo Beat",
       "options": [
+        "1/32",
         "1/16",
         "1/8",
         "3/16",
@@ -51,7 +52,7 @@
         "3/4",
         "1 Bar"
       ],
-      "default": 3,
+      "default": 4,
       "qlink_ticks": 3
     },
     {
@@ -754,6 +755,152 @@
       ],
       "default": 0,
       "qlink_ticks": 3
+    },
+    {
+      "key": "echo_mode",
+      "name": "Echo Mode",
+      "options": [
+        "Sync",
+        "Free"
+      ],
+      "default": 0,
+      "qlink_ticks": 3
+    },
+    {
+      "key": "echo_time",
+      "name": "Time",
+      "min": 20.0,
+      "max": 2000.0,
+      "default": 375.0,
+      "unit": "ms",
+      "display": "int",
+      "dynamic_display": true
+    },
+    {
+      "key": "echo_drive",
+      "name": "Drive",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.25
+    },
+    {
+      "key": "echo_tone",
+      "name": "Tone",
+      "min": 1000.0,
+      "max": 12000.0,
+      "default": 4800.0,
+      "unit": "Hz",
+      "display": "int"
+    },
+    {
+      "key": "echo_lowcut",
+      "name": "Low Cut",
+      "min": 20.0,
+      "max": 600.0,
+      "default": 120.0,
+      "unit": "Hz",
+      "display": "int"
+    },
+    {
+      "key": "echo_wow",
+      "name": "Wow",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.3
+    },
+    {
+      "key": "echo_width",
+      "name": "Width",
+      "min": 0.0,
+      "max": 200.0,
+      "default": 100.0,
+      "unit": "%",
+      "display": "int"
+    },
+    {
+      "key": "echo_duck",
+      "name": "Duck",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    {
+      "key": "echo_thru",
+      "name": "Echo Thru Release",
+      "options": [
+        "Off",
+        "On"
+      ],
+      "default": 0
+    },
+    {
+      "key": "echo_filter",
+      "name": "Echo Filter",
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.0,
+      "dynamic_display": true
+    },
+    {
+      "key": "echo_freeze",
+      "name": "Echo Freeze",
+      "options": [
+        "Off",
+        "On"
+      ],
+      "default": 0
+    },
+    {
+      "key": "echo_style",
+      "name": "Free Style",
+      "options": [
+        "Tape",
+        "Skip"
+      ],
+      "default": 0,
+      "qlink_ticks": 3
+    },
+    {
+      "key": "iso_first",
+      "name": "Isolator First",
+      "options": [
+        "Off",
+        "On"
+      ],
+      "default": 0
+    },
+    {
+      "key": "kill_buttons",
+      "name": "Kill Buttons",
+      "options": [
+        "Toggle",
+        "Momentary"
+      ],
+      "default": 0,
+      "qlink_ticks": 3
+    },
+    {
+      "key": "kill_fade",
+      "name": "Kill Fade",
+      "options": [
+        "2 ms",
+        "5 ms",
+        "10 ms",
+        "20 ms",
+        "25 ms",
+        "30 ms"
+      ],
+      "default": 4,
+      "qlink_ticks": 3
+    },
+    {
+      "key": "iso_xover",
+      "name": "Isolator Crossover",
+      "options": [
+        "LR8",
+        "LR4"
+      ],
+      "default": 0
     }
   ],
   "sections": [
@@ -890,6 +1037,47 @@
         "kill_high",
         "switch_mode",
         "panic_recall"
+      ]
+    },
+    {
+      "label": "Echo",
+      "keys": [
+        "echo_mode",
+        "echo_time",
+        "echo_drive",
+        "echo_tone",
+        "echo_lowcut",
+        "echo_wow",
+        "echo_width",
+        "echo_duck"
+      ]
+    },
+    {
+      "label": "Echo Thru",
+      "keys": [
+        "echo_thru"
+      ]
+    },
+    {
+      "label": "T3 and Isolator First",
+      "keys": [
+        "echo_filter",
+        "echo_freeze",
+        "echo_style",
+        "iso_first"
+      ]
+    },
+    {
+      "label": "Kill Buttons",
+      "keys": [
+        "kill_buttons"
+      ]
+    },
+    {
+      "label": "Kills",
+      "keys": [
+        "kill_fade",
+        "iso_xover"
       ]
     }
   ]

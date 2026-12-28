@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.1
+- **Echo: smooth beat changes for live play.** Changing Echo Beat (or a tempo jump) no longer drags the delay time
+  across the repeats, which bent their pitch and pulled them off the beat. The echo now has two read heads and
+  crossfades from the old length to the new one in about 46 ms: the repeats already ringing keep their pitch and stay on
+  the beat grid, even with the feedback pushed up. Small tempo drift still glides, slowly enough to stay pitch-stable.
+- **Echo: more analog.** Soft tape-style saturation in the loop (high feedback warms up and compresses instead of
+  clipping), each repeat a little darker, a light wow and flutter that wanders slightly differently left and right, and
+  a 4-point interpolated read so the highs survive the movement.
+- **Gen2 (aarch64) build** for the MPC Live III and other 64-bit units (`ARCH=aarch64 ./build.sh`); on Gen2 the samples
+  and presets folders go on the drive the plugin is installed on.
+
 ## 1.3.0
 Asked for in a GitHub issue (benja0496-cmd), plus the bigger knobs and text.
 - **EQ Kills:** Kill Low, Kill Mid and Kill High buttons under the Low / Mid / High knobs on REMIX cut a band to zero

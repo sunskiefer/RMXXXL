@@ -190,32 +190,51 @@ const int kEchoLen = 1 << 18;   // 5.9 s per channel: 1 bar at 41 BPM
 struct Echo {
   float* buf;      // [kEchoLen * 2] interleaved
   int write;
-  float delay;     // current delay in samples (slewed towards target)
+  // Two read heads. A beat change (new division, a tempo jump) crossfades from head A to head B, so the repeats
+  // already in the loop keep their pitch; small tempo drift glides both heads slowly instead (no audible bend).
+  float delay_a, delay_b, fade;   // fade 0 = all A, 1 = all B
+  bool fading;
   OnePole damp, rumble;
+  float tone[2];   // a second, gentler low-pass in the loop: each repeat a bit darker, as tape and BBD echoes
+  float wow_s, wow_c, flut_s, flut_c;   // wow (slow) and flutter (fast) as rotating sin/cos pairs
+
+  static const int kFadeLen = 2048;          // ~46 ms equal-power crossfade between heads
+  static constexpr float kJump = 0.02f;      // a target more than 2% away is a jump (crossfade), less is a glide
 
   void Init(float* mem) {
     buf = mem; memset(buf, 0, sizeof(float) * kEchoLen * 2);
-    write = 0; delay = 22050.0f; clear_left = 0;
-    damp.SetLowPass(5500.0f); rumble.SetLowPass(120.0f);
-    damp.z[0] = damp.z[1] = rumble.z[0] = rumble.z[1] = 0.0f;
+    write = 0; delay_a = delay_b = 22050.0f; fade = 0.0f; fading = false; clear_left = 0;
+    wow_s = 0.0f; wow_c = 1.0f; flut_s = 0.96f; flut_c = 0.27f;
+    damp.SetLowPass(4800.0f); rumble.SetLowPass(140.0f);
+    ResetFilters();
   }
-  void Clear() { memset(buf, 0, sizeof(float) * kEchoLen * 2); damp.z[0] = damp.z[1] = rumble.z[0] = rumble.z[1] = 0.0f; }
+  void ResetFilters() { damp.z[0] = damp.z[1] = rumble.z[0] = rumble.z[1] = 0.0f; tone[0] = tone[1] = 0.0f; }
+  void Clear() { memset(buf, 0, sizeof(float) * kEchoLen * 2); ResetFilters(); }
   // Panic: silent at once, the 2 MB buffer zeroed a slice per call (64 calls, ~46 ms) so no audio block pays for it all.
   static const int kClearSlices = 64;
   int clear_left;
-  void StartClear() { clear_left = kClearSlices; damp.z[0] = damp.z[1] = rumble.z[0] = rumble.z[1] = 0.0f; }
+  void StartClear() { clear_left = kClearSlices; ResetFilters(); }
 
-  inline void Read(float d, float* l, float* r) const {
+  // 4-point Hermite read of one channel: keeps the highs when the heads move (wow/flutter, glides), unlike linear.
+  inline float Read(float d, int c) const {
     float pos = static_cast<float>(write) - d;
     while (pos < 0.0f) pos += kEchoLen;
-    int i0 = static_cast<int>(pos);
-    float fr = pos - i0;
-    int i1 = (i0 + 1) & (kEchoLen - 1);
-    *l = buf[i0 * 2] + (buf[i1 * 2] - buf[i0 * 2]) * fr;
-    *r = buf[i0 * 2 + 1] + (buf[i1 * 2 + 1] - buf[i0 * 2 + 1]) * fr;
+    int i1 = static_cast<int>(pos);
+    float t = pos - i1;
+    int i0 = (i1 - 1) & (kEchoLen - 1), i2 = (i1 + 1) & (kEchoLen - 1), i3 = (i1 + 2) & (kEchoLen - 1);
+    i1 &= kEchoLen - 1;
+    float y0 = buf[i0 * 2 + c], y1 = buf[i1 * 2 + c], y2 = buf[i2 * 2 + c], y3 = buf[i3 * 2 + c];
+    float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+    return ((c3 * t + c2) * t + c1) * t + y1;
+  }
+  // Soft tape-style saturation for what is written into the loop: transparent at normal levels, rounds off peaks so
+  // high feedback warms up and compresses instead of building into hard clipping.
+  static inline float Sat(float x) {
+    x = Clamp(x, -3.0f, 3.0f);
+    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
   }
 
-  // send_l/r: what goes in; adds the wet echo to out_l/r. Ping-pong-free stereo echo with damped feedback.
+  // send_l/r: what goes in; adds the wet echo to out_l/r. Stereo echo with damped, saturated feedback.
   void Process(const float* send_l, const float* send_r, float* out_l, float* out_r, int n, float target_delay,
                float feedback) {
     if (clear_left > 0) {
@@ -224,19 +243,45 @@ struct Echo {
       --clear_left;
       return;
     }
-    target_delay = Clamp(target_delay, 64.0f, static_cast<float>(kEchoLen - 4));
+    target_delay = Clamp(target_delay, 64.0f, static_cast<float>(kEchoLen - 8));
     feedback = Clamp(feedback, 0.0f, 0.95f);
+    // A jump: start (or restart) a crossfade to the new length. Mid-fade, the head that is louder becomes head A.
+    float ref = fading ? delay_b : delay_a;
+    if (fabsf(target_delay - ref) > kJump * ref) {
+      if (fading && fade > 0.5f) delay_a = delay_b;
+      delay_b = target_delay; fade = 0.0f; fading = true;
+    }
+    const float fade_step = 1.0f / kFadeLen;
+    const float wow_w = 2.0f * kPi * 0.55f / kSampleRate, flut_w = 2.0f * kPi * 6.3f / kSampleRate;
+    const float wcs = cosf(wow_w), wsn = sinf(wow_w), fcs = cosf(flut_w), fsn = sinf(flut_w);
+    const float tone_a = 0.55f;   // ~6 kHz extra roll-off per pass at 44.1 kHz
     for (int i = 0; i < n; ++i) {
-      delay += (target_delay - delay) * 0.0005f;   // tape-like glide when the tempo or beat changes
-      float wl, wr;
-      Read(delay, &wl, &wr);
-      float fl = rumble.High(0, damp.Low(0, wl)), fr = rumble.High(1, damp.Low(1, wr));
-      buf[write * 2] = send_l[i] + fl * feedback;
-      buf[write * 2 + 1] = send_r[i] + fr * feedback;
+      // small drift (tempo nudges): the heads glide slowly enough to stay nearly pitch-stable
+      if (!fading) { delay_a += (target_delay - delay_a) * 0.00005f; delay_b = delay_a; }
+      else delay_b += (target_delay - delay_b) * 0.00005f;
+      // wow ~0.55 Hz and flutter ~6.3 Hz: about 0.05% and 0.15% pitch wander; the right channel runs a quarter turn
+      // ahead (its cos term), so the two sides wander apart a little, like a real machine's heads.
+      float ws = wow_s * wcs + wow_c * wsn, wc = wow_c * wcs - wow_s * wsn; wow_s = ws; wow_c = wc;
+      float fs = flut_s * fcs + flut_c * fsn, fc = flut_c * fcs - flut_s * fsn; flut_s = fs; flut_c = fc;
+      float mod_l = 7.0f * ws + 1.6f * fs, mod_r = 7.0f * wc + 1.6f * fc;
+      float wl = Read(delay_a + mod_l, 0), wr = Read(delay_a + mod_r, 1);
+      if (fading) {
+        float bl = Read(delay_b + mod_l, 0), br = Read(delay_b + mod_r, 1);
+        float ga = cosf(0.5f * kPi * fade), gb = sinf(0.5f * kPi * fade);   // equal power: the heads are uncorrelated
+        wl = wl * ga + bl * gb; wr = wr * ga + br * gb;
+        fade += fade_step;
+        if (fade >= 1.0f) { fading = false; fade = 0.0f; delay_a = delay_b; }
+      }
+      tone[0] += tone_a * (wl - tone[0]); tone[1] += tone_a * (wr - tone[1]);
+      float fl = rumble.High(0, damp.Low(0, tone[0])), fr = rumble.High(1, damp.Low(1, tone[1]));
+      buf[write * 2] = Sat(send_l[i] + fl * feedback);
+      buf[write * 2 + 1] = Sat(send_r[i] + fr * feedback);
       write = (write + 1) & (kEchoLen - 1);
       out_l[i] += wl;
       out_r[i] += wr;
     }
+    float wn = 1.0f / sqrtf(wow_s * wow_s + wow_c * wow_c), fn = 1.0f / sqrtf(flut_s * flut_s + flut_c * flut_c);
+    wow_s *= wn; wow_c *= wn; flut_s *= fn; flut_c *= fn;
   }
 };
 

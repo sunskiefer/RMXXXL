@@ -68,7 +68,7 @@ Each page has a top row and a bottom row of controls. Turn knobs on the touchscr
 | Filter | Centre = off. Left = low-pass sweeping down, right = high-pass sweeping up |
 | Resonance | Filter resonance, Q 0.4 to 4 (automatically limited when both filters are close) |
 | Echo | Echo send amount |
-| Echo Beat | Echo time: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4 or 1 bar, following the MPC tempo (button row) |
+| Echo Beat | Echo time: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4 or 1 bar, following the MPC tempo (button row). Changing it crossfades to the new time in ~46 ms: the repeats keep their pitch and stay on the beat |
 | Reverb | Reverb send amount (type and character are set on the REVERB page) |
 | Release (ON / OFF) | The kill switch. **On**: the whole effect goes to the dry input and stays dry. **Off**: the effects come back exactly as they were. It never moves a knob |
 | Hard / Smooth | How Release switches. **Hard**: an instant cut (5 ms, no click). **Smooth**: a fade over **Beats**, both ways |
@@ -78,7 +78,7 @@ Each page has a top row and a bottom row of controls. Turn knobs on the touchscr
 | Beats | Length of the Release FX and of a Smooth Release: 1/2, 1, 2 or 4 beats |
 | RELEASE FX (button) | Fires the selected Release FX |
 | PANIC | Back to factory settings at once (see below) |
-| Feedback | Echo feedback; Build Up and Break Down add more on top |
+| Feedback | Echo feedback; Build Up and Break Down add more on top. The loop saturates softly like tape, so high feedback gets warm and dense instead of clipping |
 
 On the screen some knob names are shortened to fit the larger text: Build Up is **BUILD**, Break Down is **BREAK**, Resonance is **RES**, Feedback is **FDBACK** and Reverb is **VERB**. Other pages use the same kind of short names (CL VERB, PAD LVL, PAD TUN, LO XOV, HI XOV, BLD HPF, BRK LPF, LIM DRV, RISE T, RISE D). They are the same controls as described here.
 

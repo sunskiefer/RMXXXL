@@ -161,6 +161,101 @@ int main() {
   double quiet = run(d, sig, 100, -1);
   check(quiet < 0.001, "echo decays to silence", quiet);
 
+  // ---------------------------------------------------------------- echo page (1.4): Free mode and the tone controls
+  {
+    E->get_param(d, "echo_time_display", buf, sizeof buf);
+    check(!strcmp(buf, "SYNC"), "Time reads SYNC in Sync mode", 0);
+    set(d, "echo_mode", 1);   // Sync -> Free: Time starts at the 1/4 you were hearing (120 BPM = 500 ms)
+    E->get_param(d, "echo_time", buf, sizeof buf);
+    check(fabs(atof(buf) - 500.0) < 1.0, "Sync -> Free starts Time at the synced time", atof(buf));
+    E->get_param(d, "echo_time_display", buf, sizeof buf);
+    check(!strcmp(buf, "500 ms"), "Time reads 500 ms in Free mode", 0);
+    set(d, "echo_send", 0.8); set(d, "echo_fb", 0.9);
+    run(d, sig, 100, 1000);
+    // a build-up: Time swept 500 -> 40 ms while the loop runs hot; stays finite and below clip
+    double peak = 0.0;
+    for (int k = 0; k <= 40; ++k) {
+      set(d, "echo_time", 500.0 - 11.5 * k);
+      int16_t in[kBlock * 2], out[kBlock * 2];
+      for (int b = 0; b < 8; ++b) {
+        sig.Sine(in, kBlock, 1000, 0.3);
+        E->process(d, in, out, kBlock);
+        for (int i = 0; i < kBlock * 2; ++i) peak = fmax(peak, fabs(out[i] / 32768.0));
+      }
+    }
+    double hot = run(d, sig, 200, -1);
+    check(isfinite(hot) && peak < 1.0, "Free sweep with feedback 0.9 stays finite, below clip", peak);
+    set(d, "echo_send", 0); set(d, "echo_fb", 0.45);
+    run(d, sig, 3000, -1);
+    set(d, "echo_mode", 0);
+    set(d, "echo_time", 375);
+
+    // Low Cut: a 60 Hz echo tail at 600 Hz Low Cut is far quieter than at 20 Hz (off)
+    double lc[2];
+    const double cuts[2] = { 20, 600 };
+    for (int k = 0; k < 2; ++k) {
+      set(d, "echo_lowcut", cuts[k]); set(d, "echo_send", 1); set(d, "echo_fb", 0);
+      run(d, sig, 120, 60);
+      lc[k] = run(d, sig, 150, -1, 0.3, 100);   // the first repeat, input silent
+      set(d, "echo_send", 0);
+      run(d, sig, 2000, -1);
+    }
+    check(lc[1] < lc[0] * 0.25, "Low Cut 600 Hz keeps a 60 Hz echo out", lc[1] / lc[0]);
+    set(d, "echo_lowcut", 120); set(d, "echo_fb", 0.45);
+
+    // Width 0: the repeats are mono; Width 200: wider than recorded
+    double side[2];
+    const double widths[2] = { 0, 200 };
+    for (int k = 0; k < 2; ++k) {
+      set(d, "echo_width", widths[k]); set(d, "echo_send", 1);
+      run(d, sig, 120, 0);   // stereo noise in
+      set(d, "echo_send", 0);
+      int16_t in[kBlock * 2], out[kBlock * 2];
+      memset(in, 0, sizeof in);
+      double sa = 0, ma = 0;
+      for (int b = 0; b < 140; ++b) {   // skip the first 40 blocks: the dry noise's own tail (limiter look-ahead)
+        E->process(d, in, out, kBlock);
+        if (b < 40) continue;
+        for (int i = 0; i < kBlock; ++i) { double L = out[2 * i] / 32768.0, R = out[2 * i + 1] / 32768.0; sa += (L - R) * (L - R); ma += (L + R) * (L + R); }
+      }
+      side[k] = sqrt(sa / (ma + 1e-12));
+      run(d, sig, 3000, -1);
+    }
+    check(side[0] < 0.01 && side[1] > 1.2, "Width 0 is mono, Width 200 is wide (side/mid)", side[1]);
+    set(d, "echo_width", 100);
+
+    // Duck: under a steady input the repeats dip, so dry + echo is quieter with Duck up
+    double du[2];
+    for (int k = 0; k < 2; ++k) {
+      set(d, "echo_duck", k); set(d, "echo_send", 0.8); set(d, "echo_fb", 0.6);
+      du[k] = run(d, sig, 400, 0, 0.3, 200);
+      set(d, "echo_send", 0);
+      run(d, sig, 3000, -1);
+    }
+    check(du[1] < du[0] * 0.9, "Duck lowers the repeats under the dry signal", du[1] / du[0]);
+    set(d, "echo_duck", 0); set(d, "echo_fb", 0.45);
+
+    // Echo Thru Release: Release cuts the chain to dry, the echo keeps ringing (Off: Release cuts the echo too)
+    double thru[2];
+    for (int k = 0; k < 2; ++k) {
+      // a switch flips on any set (a Q-Link turn): set it only when it must change, outside a gesture
+      E->get_param(d, "echo_thru", buf, sizeof buf);
+      if (atoi(buf) != k) { run(d, sig, 20, -1); set(d, "echo_thru", k); }
+      set(d, "echo_send", 0.8); set(d, "echo_fb", 0.7);
+      run(d, sig, 150, 1000);
+      set(d, "echo_send", 0);
+      set(d, "release", 1);
+      run(d, sig, 20, -1);   // the 5 ms cut
+      thru[k] = run(d, sig, 150, -1, 0.3, 120);
+      set(d, "release", 0);
+      run(d, sig, 3000, -1);
+    }
+    check(thru[0] < 0.001 && thru[1] > 0.01, "Echo Thru: the repeats ring on through Release", thru[1]);
+    E->get_param(d, "echo_thru", buf, sizeof buf);
+    if (atoi(buf) != 0) { run(d, sig, 20, -1); set(d, "echo_thru", 0); }
+    set(d, "echo_fb", 0.45);
+  }
+
   // ---------------------------------------------------------------- reverbs, each type
   const char* names[3] = { "Plate", "Room", "Hall" };
   for (int t = 0; t < 3; ++t) {

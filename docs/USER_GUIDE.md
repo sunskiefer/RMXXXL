@@ -23,7 +23,7 @@ Status: version 1.3.0, tested on an Akai Force (MPC OS 3.9.1 with MockbaMod). It
 
 **Scene FX** are the heart of it. **Build Up** raises a high-pass filter, feeds the echo and reverb and brings in a noise riser. **Break Down** closes a low-pass filter and washes the sound into echo and reverb. One knob each moves all of those at once.
 
-The plugin has five pages: **REMIX** (the performance page), **CLOUDS**, **REVERB / PADS**, **PADS** and **SETUP**. It follows the MPC's tempo, and saves and recalls all settings with the project.
+The plugin has six pages: **REMIX** (the performance page), **ECHO**, **CLOUDS**, **REVERB / PADS**, **PADS** and **SETUP**. It follows the MPC's tempo, and saves and recalls all settings with the project.
 
 ## Installation
 
@@ -90,6 +90,26 @@ While Release is on, the effects keep running underneath (echoes keep repeating,
 After the **RELEASE FX** button, Build Up and Break Down are latched off, like the RMX snapping back to dry. Turn both knobs back to zero to re-arm them.
 
 **PANIC** puts every effect control back to its factory value (as a freshly installed RMXXXL, whatever the project saved), switches Release off, stops the pads and rolls, and clears every echo, reverb and release tail. It is clean: the effects crossfade out to the dry signal in 5 ms, everything resets behind it, and the effects fade back in over 5 ms, so the sound keeps passing the whole time and the limiter keeps running. Your pad setup stays: each pad's sound and envelope, Pad Level, Pad Tune, Roll Beat and MIDI Root, and the preset slot.
+
+### ECHO
+
+![ECHO](img/echo.png)
+
+The echo in depth. ECHO, FDBACK and ECHO BEAT are the same controls as on REMIX.
+
+| Control | What it does |
+| --- | --- |
+| Mode | **Sync**: the echo time is Echo Beat at the MPC tempo. Changing it crossfades to the new time in ~46 ms, so the repeats keep their pitch and stay on the beat. **Free**: the time is the TIME knob, in ms, and it glides like a tape echo's speed control: turn it while the repeats ring and they slide in pitch, for build-ups. Going from Sync to Free starts TIME at the time you were hearing, so the switch itself makes no jump |
+| Time | Free mode echo time, 20 ms to 2 s (reads SYNC in Sync mode) |
+| Drive | Tape saturation in the loop: 0 is clean, higher rounds the peaks off and makes high feedback warm and dense |
+| Tone | Low-pass in the loop, 1 to 12 kHz: lower is darker, and each repeat gets darker than the last |
+| Low Cut | High-pass on what goes into the echo, 20 to 600 Hz (default 120 Hz): on the master, the kick and bass stay dry and tight while the rest echoes |
+| Wow | Wow and flutter: a slow and a fast pitch wander, slightly different left and right (0 = none) |
+| Width | Stereo width of the repeats: 0 % mono, 100 % as recorded, 200 % extra wide |
+| Duck | Lowers the repeats while the music plays and lets them bloom in the gaps, so a master stays clear |
+| Echo Thru | **On**: when RELEASE cuts the effect chain to dry, the echo keeps ringing on top. End a build-up on RELEASE and the repeats carry on and fade by themselves. **Off** (default): RELEASE cuts the echo with everything else. PANIC always clears it |
+
+For a build-up: Mode **Free**, ECHO and FDBACK up, then turn TIME down from a beat to a few tens of ms. The repeats tighten and climb in pitch; the loop's saturation keeps them from blowing up. Build Up adds echo send and feedback on top.
 
 ### CLOUDS
 
@@ -268,6 +288,13 @@ Which of the two you get depends on the Q-Link mode selected on the device. Choo
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 (top) | Build Up | Break Down | Filter | Resonance | Echo | Feedback | Reverb | Release |
 | 2 (bottom) | Low | Mid | High | Echo Beat | Release FX | Beats | Hard / Smooth | — |
+
+**ECHO**
+
+| Bank | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (top) | Mode | Echo | Time | Feedback | Drive | Tone | Low Cut | Wow |
+| 2 (bottom) | Echo Beat | Echo Thru | — | — | — | — | Width | Duck |
 
 **CLOUDS**
 

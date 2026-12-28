@@ -78,3 +78,12 @@ kill_mid
 kill_high
 switch_mode
 panic_recall
+echo_mode
+echo_time
+echo_drive
+echo_tone
+echo_lowcut
+echo_wow
+echo_width
+echo_duck
+echo_thru

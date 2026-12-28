@@ -754,6 +754,83 @@
       ],
       "default": 0,
       "qlink_ticks": 3
+    },
+    {
+      "key": "echo_mode",
+      "name": "Echo Mode",
+      "options": [
+        "Sync",
+        "Free"
+      ],
+      "default": 0,
+      "qlink_ticks": 3
+    },
+    {
+      "key": "echo_time",
+      "name": "Time",
+      "min": 20.0,
+      "max": 2000.0,
+      "default": 375.0,
+      "unit": "ms",
+      "display": "int",
+      "dynamic_display": true
+    },
+    {
+      "key": "echo_drive",
+      "name": "Drive",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.25
+    },
+    {
+      "key": "echo_tone",
+      "name": "Tone",
+      "min": 1000.0,
+      "max": 12000.0,
+      "default": 4800.0,
+      "unit": "Hz",
+      "display": "int"
+    },
+    {
+      "key": "echo_lowcut",
+      "name": "Low Cut",
+      "min": 20.0,
+      "max": 600.0,
+      "default": 120.0,
+      "unit": "Hz",
+      "display": "int"
+    },
+    {
+      "key": "echo_wow",
+      "name": "Wow",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.3
+    },
+    {
+      "key": "echo_width",
+      "name": "Width",
+      "min": 0.0,
+      "max": 200.0,
+      "default": 100.0,
+      "unit": "%",
+      "display": "int"
+    },
+    {
+      "key": "echo_duck",
+      "name": "Duck",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    {
+      "key": "echo_thru",
+      "name": "Echo Thru Release",
+      "options": [
+        "Off",
+        "On"
+      ],
+      "default": 0
     }
   ],
   "sections": [
@@ -890,6 +967,25 @@
         "kill_high",
         "switch_mode",
         "panic_recall"
+      ]
+    },
+    {
+      "label": "Echo",
+      "keys": [
+        "echo_mode",
+        "echo_time",
+        "echo_drive",
+        "echo_tone",
+        "echo_lowcut",
+        "echo_wow",
+        "echo_width",
+        "echo_duck"
+      ]
+    },
+    {
+      "label": "Echo Thru",
+      "keys": [
+        "echo_thru"
       ]
     }
   ]

@@ -1,6 +1,19 @@
 # Changelog
 
-## 1.3.1
+## 1.4.0
+- **ECHO page.** A new page for the echo:
+  - **Mode Sync / Free.** Sync follows Echo Beat (below). Free uses a **Time** knob in ms (20 ms to 2 s) that glides
+    like a tape echo's speed control: turn it while the repeats ring and they slide in pitch, for build-ups. Switching
+    from Sync to Free starts Time at the time you were hearing, so the switch makes no jump. The Time readout says
+    SYNC in Sync mode. Release FX Echo Out uses the Free time in Free mode.
+  - **Master-friendly controls:** Drive (tape saturation in the loop), Tone (loop low-pass, 1 to 12 kHz), Low Cut
+    (high-pass on the echo's input, 20 to 600 Hz, default 120 Hz so a master's kick and bass stay dry), Wow (wow and
+    flutter depth), Width (0 to 200 %) and Duck (the repeats dip while the music plays and bloom in the gaps).
+  - **Echo Thru Release:** with it On, Release cuts the effect chain to dry but the echo keeps ringing on top, so a
+    build-up can end on Release with its repeats carrying on. Off by default (Release cuts everything, as before);
+    Panic always clears the echo.
+  - Nine new parameters, appended after the existing ones: saved projects and presets load as before, with the new
+    controls at their defaults.
 - **Echo: smooth beat changes for live play.** Changing Echo Beat (or a tempo jump) no longer drags the delay time
   across the repeats, which bent their pitch and pulled them off the beat. The echo now has two read heads and
   crossfades from the old length to the new one in about 46 ms: the repeats already ringing keep their pitch and stay on

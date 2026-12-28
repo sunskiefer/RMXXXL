@@ -85,6 +85,15 @@ enum ParamId {
   P_KILL_HIGH,
   P_SWITCH_MODE,
   P_PANIC_RECALL,
+  P_ECHO_MODE,
+  P_ECHO_TIME,
+  P_ECHO_DRIVE,
+  P_ECHO_TONE,
+  P_ECHO_LOWCUT,
+  P_ECHO_WOW,
+  P_ECHO_WIDTH,
+  P_ECHO_DUCK,
+  P_ECHO_THRU,
   P_COUNT
 };
 
@@ -169,4 +178,13 @@ static const ParamDef kParamDefs[P_COUNT] = {
   { "kill_high", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
   { "switch_mode", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
   { "panic_recall", 0.0f, 17.0f, 0.0f, K_OPTION, 18 },
+  { "echo_mode", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
+  { "echo_time", 20.0f, 2000.0f, 375.0f, K_CONT, 0 },
+  { "echo_drive", 0.0f, 1.0f, 0.25f, K_CONT, 0 },
+  { "echo_tone", 1000.0f, 12000.0f, 4800.0f, K_CONT, 0 },
+  { "echo_lowcut", 20.0f, 600.0f, 120.0f, K_CONT, 0 },
+  { "echo_wow", 0.0f, 1.0f, 0.3f, K_CONT, 0 },
+  { "echo_width", 0.0f, 200.0f, 100.0f, K_CONT, 0 },
+  { "echo_duck", 0.0f, 1.0f, 0.0f, K_CONT, 0 },
+  { "echo_thru", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
 };

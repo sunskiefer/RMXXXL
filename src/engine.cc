@@ -187,6 +187,7 @@ struct Instance {
   float bl[kSub], br[kSub];          // working buffers
   float sl[kSub], sr[kSub];          // sends
   float dl[kSub], dr[kSub];          // dry input (after In Gain), for Release
+  float el[kSub], er[kSub];          // the echo's own output this sub-block, for Echo Thru Release
   float wl[kSub], wr[kSub];          // reverb wet
 };
 
@@ -484,7 +485,7 @@ bool IsSwitch(int p) {
   switch (p) {
     case P_RELEASE: case P_CL_ON: case P_CL_FREEZE: case P_CL_REVERSE:
     case P_ROLL_1: case P_ROLL_2: case P_ROLL_3: case P_ROLL_4:
-    case P_KILL_LOW: case P_KILL_MID: case P_KILL_HIGH:
+    case P_KILL_LOW: case P_KILL_MID: case P_KILL_HIGH: case P_ECHO_THRU:
       return true;
   }
   return false;
@@ -622,6 +623,14 @@ void SetParam(void* inst, const char* key, const char* val) {
       }
     }
     s->param[p] = v;
+    if (p == P_ECHO_MODE || p == P_ECHO_DIV) {
+      // Going Sync -> Free starts Time at the echo time you were hearing, so the switch itself makes no jump.
+      if (p == P_ECHO_MODE && !s->loading && Option(s, p) == 1 && static_cast<int>(old + 0.5f) == 0) {
+        float ms = kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 7)] * 60000.0f / s->bpm;
+        s->param[P_ECHO_TIME] = Clamp(ms, kParamDefs[P_ECHO_TIME].min, kParamDefs[P_ECHO_TIME].max);
+      }
+      ++s->display_rev;   // the Time readout shows SYNC or the time
+    }
     if (p == P_PAD_SEL) {
       if (static_cast<int>(v + 0.5f) != static_cast<int>(old + 0.5f)) SelectPad(s, static_cast<int>(v + 0.5f));
     } else {
@@ -651,6 +660,9 @@ int Display(const Instance* s, int p, char* buf, int len) {
       return snprintf(buf, len, "Off");
     }
     case P_FILTER_RES: return snprintf(buf, len, "Q %.2f", rfx::ResonanceQ(v));
+    case P_ECHO_TIME:
+      if (Option(s, P_ECHO_MODE) == 0) return snprintf(buf, len, "SYNC");
+      return v >= 1000.0f ? snprintf(buf, len, "%.2f s", v / 1000.0f) : snprintf(buf, len, "%.0f ms", v);
     case P_ISO_LOW: case P_ISO_MID: case P_ISO_HIGH: {
       float g = rfx::IsoGain(v);
       if (g <= 0.0f) return snprintf(buf, len, "Kill");
@@ -726,6 +738,11 @@ int GetParam(void* inst, const char* key, char* buf, int buf_len) {
 
 // ------------------------------------------------------------------------------------------------ audio
 float BeatSamples(const Instance* s) { return 60.0f / s->bpm * 44100.0f; }
+// Echo time in samples: Echo Beat at the MPC tempo (Sync) or the Time knob in ms (Free).
+float EchoDelay(const Instance* s) {
+  if (Option(s, P_ECHO_MODE) == 1) return s->param[P_ECHO_TIME] * 0.001f * 44100.0f;
+  return kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 7)] * BeatSamples(s);
+}
 
 bool TakeTrigger(Instance* s, int p) {
   if (!s->trig_pending[p]) return false;
@@ -748,7 +765,7 @@ void StartRelease(Instance* s) {
   float len = kReleaseBeats[Clamp(Option(s, P_RELEASE_LEN), 0, 3)] * BeatSamples(s);
   int kind = Clamp(Option(s, P_RELEASE_FX), 0, 2);
   // Echo Out repeats the last echo-beat of audio; a beat longer than the release is halved until it fits twice.
-  float segment = kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 7)] * BeatSamples(s);
+  float segment = EchoDelay(s);
   while (segment > len * 0.5f && segment > 2205.0f) segment *= 0.5f;
   s->tape.Start(kind, len, segment, s->param[P_ECHO_FB] + 0.25f);
   if (s->param[P_BUILD_UP] > 0.05f || s->param[P_BREAK_DOWN] > 0.05f) s->scene_latched_off = true;
@@ -1083,11 +1100,20 @@ void ProcessSub(Instance* s, const int16_t* in, int16_t* out, int n) {
 
   // ---- echo (send)
   float beat = BeatSamples(s);
-  float echo_delay = kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 7)] * beat;
   float echo_send = Clamp(s->smooth[P_ECHO_SEND] + 0.6f * powf(build, 1.5f) + 0.5f * brk, 0.0f, 1.0f);
-  float echo_fb = Clamp(s->smooth[P_ECHO_FB] + 0.35f * build + 0.2f * brk, 0.0f, 0.92f);
-  for (int i = 0; i < n; ++i) { s->sl[i] = l[i] * echo_send; s->sr[i] = r[i] * echo_send; }
-  s->echo.Process(s->sl, s->sr, l, r, n, echo_delay, echo_fb);
+  rfx::EchoSettings es;
+  es.free = Option(s, P_ECHO_MODE) == 1;
+  es.delay = EchoDelay(s);
+  es.feedback = Clamp(s->smooth[P_ECHO_FB] + 0.35f * build + 0.2f * brk, 0.0f, 0.92f);
+  es.drive = s->smooth[P_ECHO_DRIVE];
+  es.tone = s->smooth[P_ECHO_TONE];
+  es.low_cut = s->smooth[P_ECHO_LOWCUT];
+  es.wow = s->smooth[P_ECHO_WOW];
+  es.width = s->smooth[P_ECHO_WIDTH] * 0.01f;
+  es.duck = s->smooth[P_ECHO_DUCK];
+  for (int i = 0; i < n; ++i) { s->sl[i] = l[i] * echo_send; s->sr[i] = r[i] * echo_send; s->el[i] = l[i]; s->er[i] = r[i]; }
+  s->echo.Process(s->sl, s->sr, l, r, n, es);
+  for (int i = 0; i < n; ++i) { s->el[i] = l[i] - s->el[i]; s->er[i] = r[i] - s->er[i]; }   // just the repeats
 
   // ---- noise riser: its band sweeps up with Build Up, shifted by Tune; Duck pumps it under the input's hits
   float noise = s->smooth[P_SCENE_NOISE] * build * build * 0.15f;
@@ -1143,14 +1169,16 @@ void ProcessSub(Instance* s, const int16_t* in, int16_t* out, int n) {
   // reset chain fades back in. The sound never stops and nothing is added to it.
   bool panic_dry = s->panic_phase == 1 || s->panic_phase == 2;
   float kill_target = (Option(s, P_RELEASE) || panic_dry) ? 1.0f : 0.0f;
+  // Echo Thru Release: the repeats are added back on top of the cut, so they ring on. Not during Panic (it clears them).
+  float thru = (Option(s, P_ECHO_THRU) && !s->panic_phase) ? 1.0f : 0.0f;
   if (s->kill_amt != kill_target || kill_target > 0.0f) {
     float ramp = (Option(s, P_KILL_MODE) && !s->panic_phase) ? kReleaseBeats[Clamp(Option(s, P_RELEASE_LEN), 0, 3)] * BeatSamples(s) : 220.5f;
     float step = 1.0f / fmaxf(ramp, 1.0f);
     for (int i = 0; i < n; ++i) {
       s->kill_amt = kill_target > s->kill_amt ? fminf(kill_target, s->kill_amt + step) : fmaxf(kill_target, s->kill_amt - step);
       float k = s->kill_amt * s->kill_amt * (3.0f - 2.0f * s->kill_amt);   // smoothstep: an even fade
-      l[i] += (s->dl[i] - l[i]) * k;
-      r[i] += (s->dr[i] - r[i]) * k;
+      l[i] += (s->dl[i] - l[i]) * k + s->el[i] * k * thru;
+      r[i] += (s->dr[i] - r[i]) * k + s->er[i] * k * thru;
     }
   }
 

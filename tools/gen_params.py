@@ -25,7 +25,7 @@ def opt(key, name, options, default=0, **kw):
     # short turn raced through a list (Force test of 1.1.1). Lists step once per 3 nudges, and the engine also holds
     # each one-step move to one per 0.2 s. On/off switches take every nudge: the engine flips them once per turn.
     p = {"key": key, "name": name, "options": list(options), "default": default}
-    if len(options) > 2 or key in ("kill_mode", "switch_mode", "echo_mode", "echo_style"):
+    if len(options) > 2 or key in ("kill_mode", "switch_mode", "echo_mode", "echo_style", "kill_buttons"):
         p["qlink_ticks"] = 3
     p.update(kw)
     return p
@@ -175,6 +175,16 @@ SECTIONS = [
         opt("echo_freeze", "Echo Freeze", ONOFF, 0),
         opt("echo_style", "Free Style", ["Tape", "Skip"], 0),
         opt("iso_first", "Isolator First", ONOFF, 0),
+    ]),
+    # 1.5.1: Kill Buttons, Toggle / Momentary for the three isolator kills only (Switch Mode still sets Release and
+    # the kills together). Momentary: the kill follows the controller button, on while it is held, for micro-cuts.
+    ("Kill Buttons", [
+        opt("kill_buttons", "Kill Buttons", ["Toggle", "Momentary"], 0),
+    ]),
+    # Kills page (1.6): how long a kill takes (Low; Mid half of it, High a third) and the crossover type.
+    ("Kills", [
+        opt("kill_fade", "Kill Fade", ["2 ms", "5 ms", "10 ms", "20 ms", "25 ms", "30 ms"], 4),
+        opt("iso_xover", "Isolator Crossover", ["LR8", "LR4"], 0),
     ]),
 ]
 

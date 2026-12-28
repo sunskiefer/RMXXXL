@@ -91,3 +91,6 @@ echo_filter
 echo_freeze
 echo_style
 iso_first
+kill_buttons
+kill_fade
+iso_xover

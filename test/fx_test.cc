@@ -343,6 +343,101 @@ int main() {
     }
     check(iso[0] > 0.05 && iso[1] < 0.003, "Isolator First: kills also cut what Release falls back to", iso[1]);
     sw("iso_first", 0);
+
+    // Kill Buttons Momentary: a kill follows the button (1 pressed, 0 released), even for a 20 ms micro-cut;
+    // Release keeps toggling
+    set(d, "kill_buttons", 1);
+    run(d, sig, 20, -1);
+    set(d, "kill_low", 1);
+    E->get_param(d, "kill_low", buf, sizeof buf); int on1 = atoi(buf);
+    run(d, sig, 7, 0);   // ~20 ms
+    set(d, "kill_low", 0);
+    E->get_param(d, "kill_low", buf, sizeof buf); int off1 = atoi(buf);
+    set(d, "kill_low", 1); set(d, "kill_low", 0);   // two taps in a row: no gesture lock in Momentary
+    E->get_param(d, "kill_low", buf, sizeof buf); int off2 = atoi(buf);
+    check(on1 == 1 && off1 == 0 && off2 == 0, "Kill Buttons Momentary: the kill follows the button, micro-cuts too", 0);
+    run(d, sig, 200, -1);
+    set(d, "release", 1);
+    E->get_param(d, "release", buf, sizeof buf); int r1 = atoi(buf);
+    run(d, sig, 200, -1);
+    set(d, "release", 0);   // Toggle: a second value 0 right after a press does not matter, the next press flips
+    E->get_param(d, "release", buf, sizeof buf); int r2 = atoi(buf);
+    check(r1 == 1 && r2 == 0, "Kill Buttons does not change Release", r2);
+
+    // 1.5.1: micro-cuts on a bass tone don't click (4 ms S-curve): the energy above 2 kHz stays near the uncut tone's
+    double hf[2];
+    set(d, "kill_buttons", 1);   // Momentary: kill_low takes each value as sent
+    for (int k = 0; k < 2; ++k) {
+      int16_t in[kBlock * 2], out[kBlock * 2];
+      double e = 0, l1 = 0, l2 = 0, l3 = 0; const double a = 1 - exp(-2 * M_PI * 2000 / 44100.0);
+      long t = 0;
+      for (int b = 0; b < 44100 * 3 / kBlock; ++b) {
+        long ms = (long)b * kBlock * 1000 / 44100;
+        set(d, "kill_low", (k == 1 && ms % 300 < 40) ? 1 : 0);
+        for (int i = 0; i < kBlock; ++i, ++t) {
+          double x = 0.5 * sin(2 * M_PI * 60 * t / 44100.0) + 0.3 * sin(2 * M_PI * 120 * t / 44100.0);
+          in[2 * i] = in[2 * i + 1] = (int16_t)(x * 32767 * 0.6);
+        }
+        E->process(d, in, out, kBlock);
+        for (int i = 0; i < kBlock; ++i) {
+          double y = out[2 * i] / 32768.0;
+          l1 += a * (y - l1); double h1 = y - l1; l2 += a * (h1 - l2); double h2 = h1 - l2; l3 += a * (h2 - l3);
+          if (b > 20) e += (h2 - l3) * (h2 - l3);
+        }
+      }
+      hf[k] = e;
+    }
+    set(d, "kill_low", 0); set(d, "kill_buttons", 0);
+    check(hf[1] < hf[0] * 4.0, "Kill micro-cuts on a bass tone don't click", hf[1] / hf[0]);
+    // 1.5.3: the same with the filter high-passing the bass away: the kill adds no tick above it
+    {
+      set(d, "kill_buttons", 1); set(d, "filter", 0.45);   // high-pass
+      double fh[2];
+      for (int k = 0; k < 2; ++k) {
+        int16_t in[kBlock * 2], out[kBlock * 2];
+        double e = 0, l1 = 0, l2 = 0, l3 = 0; const double a = 1 - exp(-2 * M_PI * 1500 / 44100.0);
+        long t = 0;
+        for (int b = 0; b < 44100 * 3 / kBlock; ++b) {
+          long ms = (long)b * kBlock * 1000 / 44100;
+          set(d, "kill_low", (k == 1 && ms % 300 < 40) ? 1 : 0);
+          for (int i = 0; i < kBlock; ++i, ++t) {
+            double x = 0.6 * sin(2 * M_PI * 55 * t / 44100.0) + 0.3 * sin(2 * M_PI * 110 * t / 44100.0);
+            in[2 * i] = in[2 * i + 1] = (int16_t)(x * 32767 * 0.6);
+          }
+          E->process(d, in, out, kBlock);
+          for (int i = 0; i < kBlock; ++i) {
+            double y = out[2 * i] / 32768.0;
+            l1 += a * (y - l1); double h1 = y - l1; l2 += a * (h1 - l2); double h2 = h1 - l2; l3 += a * (h2 - l3);
+            if (b > 40) e += (h2 - l3) * (h2 - l3);
+          }
+        }
+        fh[k] = e;
+      }
+      set(d, "kill_low", 0); set(d, "kill_buttons", 0); set(d, "filter", 0);
+      run(d, sig, 300, -1);
+      check(fh[1] < fh[0] * 3.0 + 1e-6, "Kill micro-cuts under a high-pass filter don't tick", fh[1] / (fh[0] + 1e-12));
+    }
+    // test build: LR4 crossover still kills its band and passes the rest; every Kill Fade setting runs clean
+    {
+      set(d, "iso_xover", 1);
+      run(d, sig, 50, 1000);
+      double pass1k = run(d, sig, 100, 1000, 0.3, 50);
+      set(d, "kill_buttons", 1); set(d, "kill_low", 1);
+      run(d, sig, 50, 80);
+      double low80 = run(d, sig, 100, 80, 0.3, 50);
+      set(d, "kill_low", 0); set(d, "kill_buttons", 0);
+      check(pass1k > 0.15 && low80 < 0.02, "LR4: Kill Low removes 80 Hz, 1 kHz passes", low80);
+      set(d, "iso_xover", 0);
+      bool ok = true;
+      for (int f = 0; f < 6; ++f) {
+        set(d, "kill_fade", f); set(d, "kill_buttons", 1);
+        for (int k = 0; k < 6; ++k) { set(d, "kill_low", k % 2); double v = run(d, sig, 10, 80); ok = ok && isfinite(v); }
+        set(d, "kill_low", 0); set(d, "kill_buttons", 0);
+      }
+      set(d, "kill_fade", 4);
+      check(ok, "every Kill Fade setting runs", 0);
+    }
+    set(d, "kill_buttons", 0);
   }
 
   // ---------------------------------------------------------------- reverbs, each type

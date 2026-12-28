@@ -56,10 +56,16 @@ const float kBw4Q[2] = { 0.54119610f, 1.30656296f };
 struct Lr8 {
   BiquadCoefs c[2];
   BiquadState s[2][4];   // [channel][stage]
-  void SetLow(float f) { c[0].LowPass(f, kBw4Q[0]); c[1].LowPass(f, kBw4Q[1]); }
-  void SetHigh(float f) { c[0].HighPass(f, kBw4Q[0]); c[1].HighPass(f, kBw4Q[1]); }
+  bool lr4;              // Linkwitz-Riley 4th order instead: Butterworth 2 squared (24 dB/oct, gentler, less ringing)
+  void SetLow(float f) {
+    if (lr4) c[0].LowPass(f, 0.70710678f); else { c[0].LowPass(f, kBw4Q[0]); c[1].LowPass(f, kBw4Q[1]); }
+  }
+  void SetHigh(float f) {
+    if (lr4) c[0].HighPass(f, 0.70710678f); else { c[0].HighPass(f, kBw4Q[0]); c[1].HighPass(f, kBw4Q[1]); }
+  }
   void Reset() { memset(s, 0, sizeof s); }
   inline float Run(int ch, float x) {
+    if (lr4) { x = s[ch][0].Run(c[0], x); return s[ch][2].Run(c[0], x); }
     x = s[ch][0].Run(c[0], x);
     x = s[ch][1].Run(c[1], x);
     x = s[ch][2].Run(c[0], x);
@@ -84,6 +90,14 @@ struct Isolator {
     memset(this, 0, sizeof *this);
     old_low = old_mid = old_high = 1.0f;
     SetFreqs(246.0f, 2484.0f);
+  }
+  // LR8 (Mixxx, default) or LR4 crossovers. A change resets the filters (a few ms of settling).
+  void SetOrder(bool four) {
+    if (low1.lr4 == four) return;
+    Lr8* f[4] = { &low1, &high1, &low2, &high2 };
+    for (Lr8* x : f) { x->lr4 = four; x->Reset(); }
+    float lo = lo_freq, hi = hi_freq; lo_freq = hi_freq = 0.0f;
+    SetFreqs(lo, hi);
   }
   void SetFreqs(float lo, float hi) {
     if (hi < lo * 1.5f) hi = lo * 1.5f;

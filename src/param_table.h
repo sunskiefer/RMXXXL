@@ -98,6 +98,9 @@ enum ParamId {
   P_ECHO_FREEZE,
   P_ECHO_STYLE,
   P_ISO_FIRST,
+  P_KILL_BUTTONS,
+  P_KILL_FADE,
+  P_ISO_XOVER,
   P_COUNT
 };
 
@@ -195,4 +198,7 @@ static const ParamDef kParamDefs[P_COUNT] = {
   { "echo_freeze", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
   { "echo_style", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
   { "iso_first", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
+  { "kill_buttons", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
+  { "kill_fade", 0.0f, 5.0f, 4.0f, K_OPTION, 6 },
+  { "iso_xover", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
 };

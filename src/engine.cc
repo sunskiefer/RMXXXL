@@ -188,6 +188,7 @@ struct Instance {
   float sl[kSub], sr[kSub];          // sends
   float dl[kSub], dr[kSub];          // dry input (after In Gain), for Release
   float el[kSub], er[kSub];          // the echo's own output this sub-block, for Echo Thru Release
+  float kill_g[3];                   // Kill Low / Mid / High fade, 0 open .. 1 killed (S-curve, no click)
   float wl[kSub], wr[kSub];          // reverb wet
 };
 
@@ -468,7 +469,7 @@ void Midi(void* inst, const uint8_t* msg, int len) {
   } else if (rel == 9 || (rel >= 11 && rel <= 13)) {
     // +9 Release, +11..13 Kill Low / Mid / High. Toggle mode: each note-on flips it. Momentary mode: on while the note is held.
     int i = rel == 9 ? 0 : rel - 10;
-    if (Option(s, P_SWITCH_MODE)) s->midi_sw[i] = on ? 2 : 3;
+    if (Option(s, P_SWITCH_MODE) || (i > 0 && Option(s, P_KILL_BUTTONS))) s->midi_sw[i] = on ? 2 : 3;
     else if (on) s->midi_sw[i] = 1;
   } else if (rel == 10 && on) {
     s->trig_pending[P_PANIC] = 1;
@@ -537,7 +538,8 @@ bool PresetSkips(const char* key) {
   return !strcmp(key, "release") || !strcmp(key, "preset_slot") || !strcmp(key, "preset_info") ||
          !strcmp(key, "kill_low") || !strcmp(key, "kill_mid") || !strcmp(key, "kill_high") ||
          !strcmp(key, "switch_mode") || !strcmp(key, "panic_recall") || !strcmp(key, "echo_freeze") ||
-         !strcmp(key, "iso_first");
+         !strcmp(key, "iso_first") || !strcmp(key, "kill_buttons") || !strcmp(key, "kill_fade") ||
+         !strcmp(key, "iso_xover");
 }
 
 // preset: a user preset (skips PresetSkips keys) rather than MPC restoring a project.
@@ -598,7 +600,9 @@ void SetParam(void* inst, const char* key, const char* val) {
       return;
     }
     float old = s->param[p];
-    if (IsMomentaryTarget(p) && !s->loading && Option(s, P_SWITCH_MODE)) {
+    bool momentary = Option(s, P_SWITCH_MODE) ||
+                     (Option(s, P_KILL_BUTTONS) && (p == P_KILL_LOW || p == P_KILL_MID || p == P_KILL_HIGH));
+    if (IsMomentaryTarget(p) && !s->loading && momentary) {
       // Switch Mode "Momentary" (1.3): Release and the Kills take the value that is sent, so a controller button
       // (127 pressed, 0 released) holds them on while it is down, and one press is one action. A screen tap sends the
       // opposite of what it reads back, so it still switches.
@@ -1021,13 +1025,31 @@ void ProcessSub(Instance* s, const int16_t* in, int16_t* out, int n) {
   }
 
   // ---- isolator
+  s->iso.SetOrder(Option(s, P_ISO_XOVER) == 1);
   s->iso.SetFreqs(s->smooth[P_ISO_LO_FREQ], s->smooth[P_ISO_HI_FREQ]);
-  // Kill Low / Mid / High (1.3) take their band to zero; the isolator ramps the gain over the sub-block (0.7 ms), so it
-  // is instant to the ear and doesn't click.
+  // Kill Low / Mid / High (1.3) take their band to zero.
+  // A kill fades on an S-curve, each band at its own speed (1.5.3): Low 10 ms, Mid 5 ms, High 3 ms. A fast fade on a
+  // big bass note spreads a few hundred Hz above it, a soft tick that a high-passed filter lets through even with no
+  // bass left; 10 ms keeps that ~6x lower and still cuts a kick dry. (1.5.2: 4 ms for all; up to 1.5.1: 0.7 ms.)
+  float kill_open[3];
+  {
+    static const int kKillParams[3] = { P_KILL_LOW, P_KILL_MID, P_KILL_HIGH };
+    // Kill Fade (1.6, KILLS page): the Low fade time; Mid takes half of it, High a third (never under 1 ms)
+    static const float kFadeMs[6] = { 2.0f, 5.0f, 10.0f, 20.0f, 25.0f, 30.0f };
+    const float low_ms = kFadeMs[Clamp(Option(s, P_KILL_FADE), 0, 5)];
+    const float fade_ms[3] = { low_ms, fmaxf(1.0f, low_ms * 0.5f), fmaxf(1.0f, low_ms * 0.3f) };
+    for (int b = 0; b < 3; ++b) {
+      const float step = static_cast<float>(n) / (fade_ms[b] * 44.1f);
+      float target = Option(s, kKillParams[b]) ? 1.0f : 0.0f;
+      s->kill_g[b] = target > s->kill_g[b] ? fminf(target, s->kill_g[b] + step) : fmaxf(target, s->kill_g[b] - step);
+      float k = s->kill_g[b];
+      kill_open[b] = 1.0f - k * k * (3.0f - 2.0f * k);
+    }
+  }
   s->iso.Process(l, r, n,
-                 Option(s, P_KILL_LOW) ? 0.0f : rfx::IsoGain(s->smooth[P_ISO_LOW]),
-                 Option(s, P_KILL_MID) ? 0.0f : rfx::IsoGain(s->smooth[P_ISO_MID]),
-                 Option(s, P_KILL_HIGH) ? 0.0f : rfx::IsoGain(s->smooth[P_ISO_HIGH]));
+                 rfx::IsoGain(s->smooth[P_ISO_LOW]) * kill_open[0],
+                 rfx::IsoGain(s->smooth[P_ISO_MID]) * kill_open[1],
+                 rfx::IsoGain(s->smooth[P_ISO_HIGH]) * kill_open[2]);
   // Isolator First (1.5): the dry signal Release and Panic fall back to is taken after the isolator, as with an EQ in
   // the slot before RMXXXL. Kill all three and everything is cut, Release on or off; only the effect tails ring on.
   if (Option(s, P_ISO_FIRST)) { memcpy(s->dl, l, sizeof(float) * n); memcpy(s->dr, r, sizeof(float) * n); }

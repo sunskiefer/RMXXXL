@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.6.0
+- **KILLS page** (a seventh page, after the pager arrow): **Kill Fade** 2 / 5 / 10 / 20 / 25 / 30 ms for the Low band
+  (Mid takes half, High a third), **25 ms by default**; **Crossover** LR8 (Mixxx, as before) or LR4 (gentler, 24 dB/oct);
+  and **Toggle / Moment.** for the kill buttons, moved here from beside ISOLATOR on REMIX. With the isolator knobs,
+  the kills and Filter on the same page. None of these is saved in presets.
+- REMIX: the kill buttons are back to their small size (1.5.9 had them grow).
+
+## 1.5.3
+- **Kills fade per band:** Low 10 ms, Mid 5 ms, High 3 ms (S-curve). A fast fade on a big bass note spreads a few
+  hundred Hz above it: a soft tick that a high-passed Filter still lets through, even with no bass audible. With 10 ms
+  on Low that tick is about 6x lower than with 1.5.2's 4 ms, and a kick still cuts dry.
+
+## 1.5.2
+- **Cleaner kills.** Kill Low / Mid / High now fade over 4 ms on an S-curve instead of 0.7 ms: still instant to the
+  ear, but a bass note cut mid-cycle no longer clicks. On micro-cuts of a bass tone the crackle energy drops about 30x.
+
+## 1.5.1
+- **Kill Buttons Toggle / Momentary** (REMIX page, beside ISOLATOR): Momentary makes the three isolator kills follow
+  the controller button, on while it is held, for micro-cuts; Release keeps toggling. Works for MPC MIDI Learn and
+  for the notes on RMXXXL's own MIDI port. (Switch Mode, in the parameter list, still sets Release and the kills
+  together.) Not saved in presets.
+
 ## 1.5.0
 - **Delay T3-style echo controls** (ECHO page):
   - **Filter:** one knob on the repeats, open in the middle; left a low-pass to 250 Hz, right a high-pass to 4 kHz.

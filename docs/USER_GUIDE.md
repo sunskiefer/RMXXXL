@@ -23,7 +23,7 @@ Status: version 1.3.0, tested on an Akai Force (MPC OS 3.9.1 with MockbaMod). It
 
 **Scene FX** are the heart of it. **Build Up** raises a high-pass filter, feeds the echo and reverb and brings in a noise riser. **Break Down** closes a low-pass filter and washes the sound into echo and reverb. One knob each moves all of those at once.
 
-The plugin has six pages: **REMIX** (the performance page), **ECHO**, **CLOUDS**, **REVERB / PADS**, **PADS** and **SETUP**. It follows the MPC's tempo, and saves and recalls all settings with the project.
+The plugin has seven pages: **REMIX** (the performance page), **ECHO**, **CLOUDS**, **REVERB / PADS**, **PADS** and **SETUP**. It follows the MPC's tempo, and saves and recalls all settings with the project.
 
 ## Installation
 
@@ -185,6 +185,20 @@ Each pad can play its built-in drum or one of 16 sample slots. The slots are the
 
 Supported: WAV, 8/16/24/32-bit or 32-bit float, mono or stereo, any sample rate, up to 10 seconds each (longer files are cut). The folder is outside the plugin folder, so your samples survive plugin updates and reinstalls.
 
+### KILLS
+
+![KILLS](img/kills.png)
+
+How the isolator kills behave, with the isolator, its kills and FILTER on the same page.
+
+| Control | What it does |
+| --- | --- |
+| Kill Fade | How long a kill takes: 2, 5, 10, 20, 25 (default) or 30 ms for LOW; MID takes half of it, HIGH a third. A longer fade is cleaner on a big bass note (no tick through a high-passed FILTER); 20 to 30 ms still cuts a kick dry |
+| Crossover | **LR8**: steep Linkwitz-Riley 8th order (Mixxx's isolator, as before). **LR4**: gentler 4th order, as on many DJ mixers, less ringing near the crossover points |
+| Buttons | **Toggle**: each press switches a kill on or off. **Moment.**: a kill is on only while its button is held, for micro-cuts (set the MIDI Learn mapping to momentary too). Release is not affected |
+
+None of these is saved in presets.
+
 ### SETUP
 
 ![SETUP](img/setup.png)
@@ -324,6 +338,13 @@ Which of the two you get depends on the Q-Link mode selected on the device. Choo
 | 2 (bottom) | Edit Pad | Sound | Attack | Decay | Sustain | Release | Roll Beat | — |
 
 The ADSR Q-Links follow the selected pad, the same as the knobs on screen.
+
+**KILLS**
+
+| Bank | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (top) | Kill Fade | Crossover | Buttons | — | — | — | — | — |
+| 2 (bottom) | Low | Mid | High | Kill Low | Kill Mid | Kill High | Filter | — |
 
 **SETUP**
 

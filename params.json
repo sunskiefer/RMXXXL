@@ -868,6 +868,39 @@
         "On"
       ],
       "default": 0
+    },
+    {
+      "key": "kill_buttons",
+      "name": "Kill Buttons",
+      "options": [
+        "Toggle",
+        "Momentary"
+      ],
+      "default": 0,
+      "qlink_ticks": 3
+    },
+    {
+      "key": "kill_fade",
+      "name": "Kill Fade",
+      "options": [
+        "2 ms",
+        "5 ms",
+        "10 ms",
+        "20 ms",
+        "25 ms",
+        "30 ms"
+      ],
+      "default": 4,
+      "qlink_ticks": 3
+    },
+    {
+      "key": "iso_xover",
+      "name": "Isolator Crossover",
+      "options": [
+        "LR8",
+        "LR4"
+      ],
+      "default": 0
     }
   ],
   "sections": [
@@ -1032,6 +1065,19 @@
         "echo_freeze",
         "echo_style",
         "iso_first"
+      ]
+    },
+    {
+      "label": "Kill Buttons",
+      "keys": [
+        "kill_buttons"
+      ]
+    },
+    {
+      "label": "Kills",
+      "keys": [
+        "kill_fade",
+        "iso_xover"
       ]
     }
   ]

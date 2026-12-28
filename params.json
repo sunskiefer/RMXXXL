@@ -42,6 +42,7 @@
       "key": "echo_div",
       "name": "Echo Beat",
       "options": [
+        "1/32",
         "1/16",
         "1/8",
         "3/16",
@@ -51,7 +52,7 @@
         "3/4",
         "1 Bar"
       ],
-      "default": 3,
+      "default": 4,
       "qlink_ticks": 3
     },
     {
@@ -831,6 +832,42 @@
         "On"
       ],
       "default": 0
+    },
+    {
+      "key": "echo_filter",
+      "name": "Echo Filter",
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.0,
+      "dynamic_display": true
+    },
+    {
+      "key": "echo_freeze",
+      "name": "Echo Freeze",
+      "options": [
+        "Off",
+        "On"
+      ],
+      "default": 0
+    },
+    {
+      "key": "echo_style",
+      "name": "Free Style",
+      "options": [
+        "Tape",
+        "Skip"
+      ],
+      "default": 0,
+      "qlink_ticks": 3
+    },
+    {
+      "key": "iso_first",
+      "name": "Isolator First",
+      "options": [
+        "Off",
+        "On"
+      ],
+      "default": 0
     }
   ],
   "sections": [
@@ -986,6 +1023,15 @@
       "label": "Echo Thru",
       "keys": [
         "echo_thru"
+      ]
+    },
+    {
+      "label": "T3 and Isolator First",
+      "keys": [
+        "echo_filter",
+        "echo_freeze",
+        "echo_style",
+        "iso_first"
       ]
     }
   ]

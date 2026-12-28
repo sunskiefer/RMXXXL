@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.0
+- **Delay T3-style echo controls** (ECHO page):
+  - **Filter:** one knob on the repeats, open in the middle; left a low-pass to 250 Hz, right a high-pass to 4 kHz.
+    It filters every repeat and again on each pass, and stays active in Freeze.
+  - **Freeze:** closes the echo's input and loops what is in it endlessly (feedback 1, Tone and Drive out, Filter
+    in). Echo Beat still works while frozen. Not saved in presets.
+  - **Echo Beat 1/32** at the front of the list (REMIX and ECHO). Saves from before 1.5 are moved up one on load, so
+    their Echo Beat stays the same.
+  - **Tape / Skip** for Free mode: Tape glides (as in 1.4), Skip jumps fast in pitch and rhythm, T3 Free Run style.
+- **Isolator First:** the isolator works as if it sat in a slot before RMXXXL: its kills also cut the dry signal
+  Release falls back to. Kill all three and everything is silent, Release on or off, while the effect tails ring on.
+  Off by default (as before); not saved in presets.
+- Four new parameters, appended after the existing ones.
+
 ## 1.4.0
 - **ECHO page.** A new page for the echo:
   - **Mode Sync / Free.** Sync follows Echo Beat (below). Free uses a **Time** knob in ms (20 ms to 2 s) that glides

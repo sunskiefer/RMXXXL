@@ -73,7 +73,7 @@ const int kRvClouds = 3;
 
 const ReverbApi* const kReverbs[kNumReverbs] = { &kPlateReverb, &kRoomReverb, &kHallReverb };
 
-const float kEchoBeats[8] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
+const float kEchoBeats[9] = { 0.125f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };   // 1/32 .. 1 bar
 const float kReleaseBeats[4] = { 0.5f, 1.0f, 2.0f, 4.0f };
 const float kRollBeats[5] = { 0.5f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f, 0.125f };
 
@@ -485,7 +485,7 @@ bool IsSwitch(int p) {
   switch (p) {
     case P_RELEASE: case P_CL_ON: case P_CL_FREEZE: case P_CL_REVERSE:
     case P_ROLL_1: case P_ROLL_2: case P_ROLL_3: case P_ROLL_4:
-    case P_KILL_LOW: case P_KILL_MID: case P_KILL_HIGH: case P_ECHO_THRU:
+    case P_KILL_LOW: case P_KILL_MID: case P_KILL_HIGH: case P_ECHO_THRU: case P_ECHO_FREEZE: case P_ISO_FIRST:
       return true;
   }
   return false;
@@ -530,18 +530,22 @@ int SaveState(const Instance* s, char* buf, int buf_len) {
   return len < buf_len ? len : buf_len - 1;
 }
 
-// Not part of a preset: the kill switches (performance states), how the switches and Panic behave (controller setup),
+// Not part of a preset: the kill switches and Freeze (performance states), how the switches, Panic and the isolator
+// routing behave (controller setup),
 // the slot itself and the status readout.
 bool PresetSkips(const char* key) {
   return !strcmp(key, "release") || !strcmp(key, "preset_slot") || !strcmp(key, "preset_info") ||
          !strcmp(key, "kill_low") || !strcmp(key, "kill_mid") || !strcmp(key, "kill_high") ||
-         !strcmp(key, "switch_mode") || !strcmp(key, "panic_recall");
+         !strcmp(key, "switch_mode") || !strcmp(key, "panic_recall") || !strcmp(key, "echo_freeze") ||
+         !strcmp(key, "iso_first");
 }
 
 // preset: a user preset (skips PresetSkips keys) rather than MPC restoring a project.
 void LoadState(Instance* s, const char* state, bool preset) {
   char item[64];
   s->loading = true;
+  // 1.5 put 1/32 in front of Echo Beat: a save without the 1.5 keys holds the old numbering, one lower
+  bool saw_echo_div = false, saw_v15 = false;
   while (*state) {
     size_t n = strcspn(state, ";");
     if (n < sizeof item) {
@@ -550,12 +554,15 @@ void LoadState(Instance* s, const char* state, bool preset) {
       char* eq = strchr(item, '=');
       if (eq) {
         *eq = 0;
+        if (!strcmp(item, "echo_div")) saw_echo_div = true;
+        if (!strcmp(item, "echo_filter")) saw_v15 = true;
         if (strcmp(item, "state") && !(preset && PresetSkips(item))) SetParam(s, item, eq + 1);
       }
     }
     state += n;
     if (*state == ';') ++state;
   }
+  if (saw_echo_div && !saw_v15) s->param[P_ECHO_DIV] = static_cast<float>(Clamp(Option(s, P_ECHO_DIV) + 1, 0, 8));
   s->loading = false;
   SelectPad(s, Option(s, P_PAD_SEL));   // the stored pad values (read last) win over the saved Edit controls
 }
@@ -626,7 +633,7 @@ void SetParam(void* inst, const char* key, const char* val) {
     if (p == P_ECHO_MODE || p == P_ECHO_DIV) {
       // Going Sync -> Free starts Time at the echo time you were hearing, so the switch itself makes no jump.
       if (p == P_ECHO_MODE && !s->loading && Option(s, p) == 1 && static_cast<int>(old + 0.5f) == 0) {
-        float ms = kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 7)] * 60000.0f / s->bpm;
+        float ms = kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 8)] * 60000.0f / s->bpm;
         s->param[P_ECHO_TIME] = Clamp(ms, kParamDefs[P_ECHO_TIME].min, kParamDefs[P_ECHO_TIME].max);
       }
       ++s->display_rev;   // the Time readout shows SYNC or the time
@@ -660,6 +667,12 @@ int Display(const Instance* s, int p, char* buf, int len) {
       return snprintf(buf, len, "Off");
     }
     case P_FILTER_RES: return snprintf(buf, len, "Q %.2f", rfx::ResonanceQ(v));
+    case P_ECHO_FILTER: {
+      if (fabsf(v) <= 0.02f) return snprintf(buf, len, "OPEN");
+      float fc = v > 0.0f ? 20.0f * powf(200.0f, v) : 20000.0f * powf(0.0125f, -v);
+      const char* t = v > 0.0f ? "HP" : "LP";
+      return fc >= 1000.0f ? snprintf(buf, len, "%s %.1fk", t, fc / 1000.0f) : snprintf(buf, len, "%s %.0f", t, fc);
+    }
     case P_ECHO_TIME:
       if (Option(s, P_ECHO_MODE) == 0) return snprintf(buf, len, "SYNC");
       return v >= 1000.0f ? snprintf(buf, len, "%.2f s", v / 1000.0f) : snprintf(buf, len, "%.0f ms", v);
@@ -741,7 +754,7 @@ float BeatSamples(const Instance* s) { return 60.0f / s->bpm * 44100.0f; }
 // Echo time in samples: Echo Beat at the MPC tempo (Sync) or the Time knob in ms (Free).
 float EchoDelay(const Instance* s) {
   if (Option(s, P_ECHO_MODE) == 1) return s->param[P_ECHO_TIME] * 0.001f * 44100.0f;
-  return kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 7)] * BeatSamples(s);
+  return kEchoBeats[Clamp(Option(s, P_ECHO_DIV), 0, 8)] * BeatSamples(s);
 }
 
 bool TakeTrigger(Instance* s, int p) {
@@ -1015,6 +1028,9 @@ void ProcessSub(Instance* s, const int16_t* in, int16_t* out, int n) {
                  Option(s, P_KILL_LOW) ? 0.0f : rfx::IsoGain(s->smooth[P_ISO_LOW]),
                  Option(s, P_KILL_MID) ? 0.0f : rfx::IsoGain(s->smooth[P_ISO_MID]),
                  Option(s, P_KILL_HIGH) ? 0.0f : rfx::IsoGain(s->smooth[P_ISO_HIGH]));
+  // Isolator First (1.5): the dry signal Release and Panic fall back to is taken after the isolator, as with an EQ in
+  // the slot before RMXXXL. Kill all three and everything is cut, Release on or off; only the effect tails ring on.
+  if (Option(s, P_ISO_FIRST)) { memcpy(s->dl, l, sizeof(float) * n); memcpy(s->dr, r, sizeof(float) * n); }
 
   // ---- filter + scene sweeps
   float lpf, hpf;
@@ -1111,6 +1127,9 @@ void ProcessSub(Instance* s, const int16_t* in, int16_t* out, int n) {
   es.wow = s->smooth[P_ECHO_WOW];
   es.width = s->smooth[P_ECHO_WIDTH] * 0.01f;
   es.duck = s->smooth[P_ECHO_DUCK];
+  es.filter = s->smooth[P_ECHO_FILTER];
+  es.freeze = Option(s, P_ECHO_FREEZE) == 1;
+  es.skip = Option(s, P_ECHO_STYLE) == 1;
   for (int i = 0; i < n; ++i) { s->sl[i] = l[i] * echo_send; s->sr[i] = r[i] * echo_send; s->el[i] = l[i]; s->er[i] = r[i]; }
   s->echo.Process(s->sl, s->sr, l, r, n, es);
   for (int i = 0; i < n; ++i) { s->el[i] = l[i] - s->el[i]; s->er[i] = r[i] - s->er[i]; }   // just the repeats

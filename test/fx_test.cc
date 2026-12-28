@@ -256,6 +256,95 @@ int main() {
     set(d, "echo_fb", 0.45);
   }
 
+  // ---------------------------------------------------------------- 1.5: Delay T3-style echo and Isolator First
+  {
+    // a switch flips on any set (a Q-Link turn): set it only when it must change, outside a gesture
+    auto sw = [&](const char* key, int want) {
+      E->get_param(d, key, buf, sizeof buf);
+      if (atoi(buf) != want) { run(d, sig, 20, -1); set(d, key, want); }
+    };
+    // Echo Beat: older saves (no 1.5 keys) are moved up one, so 1/4 stays 1/4
+    {
+      void* d2 = E->create(NULL);
+      E->set_param(d2, "state", "echo_div=3;echo_send=0.2;");
+      E->get_param(d2, "echo_div", buf, sizeof buf);
+      check(atoi(buf) == 4, "an older save's Echo Beat 1/4 loads as 1/4", atof(buf));
+      E->set_param(d2, "state", "echo_div=3;echo_filter=0;");
+      E->get_param(d2, "echo_div", buf, sizeof buf);
+      check(atoi(buf) == 3, "a 1.5 save's Echo Beat loads as saved", atof(buf));
+      E->destroy(d2);
+    }
+    // 1/32 rings and stays finite with high feedback
+    set(d, "echo_div", 0); set(d, "echo_send", 0.8); set(d, "echo_fb", 0.9);
+    double r32 = run(d, sig, 300, 0);
+    check(isfinite(r32) && r32 > 0.01, "Echo Beat 1/32 rings", r32);
+    set(d, "echo_send", 0); set(d, "echo_fb", 0.45); set(d, "echo_div", 4);
+    run(d, sig, 3000, -1);
+
+    // Freeze: with feedback low, a frozen loop keeps ringing (no decay, no growth) and lets nothing new in
+    set(d, "echo_send", 0.8); set(d, "echo_fb", 0.3);
+    run(d, sig, 200, 1000);
+    sw("echo_freeze", 1);
+    double f1 = run(d, sig, 200, -1, 0.3, 100);
+    double f2 = run(d, sig, 800, -1, 0.3, 100);
+    double fin = run(d, sig, 100, 0, 0.3, 50);   // noise arrives: it must not enter the loop
+    double f3 = run(d, sig, 200, -1, 0.3, 100);
+    check(f1 > 0.01 && f2 > f1 * 0.7 && f2 < f1 * 1.3 && f3 < f1 * 1.3, "Freeze holds the loop, no decay or growth", f2 / f1);
+    (void)fin;
+    sw("echo_freeze", 0);
+    double f4 = run(d, sig, 800, -1, 0.3, 100);
+    check(f4 < f1 * 0.05, "Freeze off: the loop decays again", f4 / f1);
+    set(d, "echo_send", 0); set(d, "echo_fb", 0.45);
+    run(d, sig, 3000, -1);
+
+    // Echo Filter: full left (low-pass 250 Hz) keeps a 5 kHz echo out; the readout says what it does
+    double ef[2];
+    const double fpos[2] = { 0, -1 };
+    for (int k = 0; k < 2; ++k) {
+      set(d, "echo_filter", fpos[k]); set(d, "echo_send", 1); set(d, "echo_fb", 0);
+      run(d, sig, 200, 5000);
+      ef[k] = run(d, sig, 150, -1, 0.3, 100);
+      set(d, "echo_send", 0);
+      run(d, sig, 2000, -1);
+    }
+    check(ef[1] < ef[0] * 0.05, "Echo Filter left cuts a 5 kHz echo", ef[1] / ef[0]);
+    E->get_param(d, "echo_filter_display", buf, sizeof buf);
+    check(!strncmp(buf, "LP", 2), "Echo Filter left reads LP", 0);
+    set(d, "echo_filter", 0);
+    E->get_param(d, "echo_filter_display", buf, sizeof buf);
+    check(!strcmp(buf, "OPEN"), "Echo Filter centre reads OPEN", 0);
+    set(d, "echo_fb", 0.45);
+
+    // Free, Skip style: a hot sweep stays finite and below clip
+    set(d, "echo_mode", 1); set(d, "echo_style", 1); set(d, "echo_send", 0.8); set(d, "echo_fb", 0.9);
+    double pk = 0.0;
+    for (int k = 0; k <= 30; ++k) {
+      set(d, "echo_time", k % 2 ? 60.0 : 500.0);
+      int16_t in[kBlock * 2], out[kBlock * 2];
+      for (int b = 0; b < 10; ++b) {
+        sig.Sine(in, kBlock, 1000, 0.3);
+        E->process(d, in, out, kBlock);
+        for (int i = 0; i < kBlock * 2; ++i) pk = fmax(pk, fabs(out[i] / 32768.0));
+      }
+    }
+    check(pk < 1.0, "Free Skip jumps with feedback 0.9 stay below clip", pk);
+    set(d, "echo_send", 0); set(d, "echo_fb", 0.45); set(d, "echo_style", 0); set(d, "echo_mode", 0);
+    run(d, sig, 3000, -1);
+
+    // Isolator First: all three kills and Release on cut everything (Off: Release brings back the full dry)
+    double iso[2];
+    for (int k = 0; k < 2; ++k) {
+      sw("iso_first", k);
+      sw("kill_low", 1); sw("kill_mid", 1); sw("kill_high", 1); sw("release", 1);
+      run(d, sig, 100, 0);
+      iso[k] = run(d, sig, 100, 0, 0.3, 50);
+      sw("release", 0); sw("kill_low", 0); sw("kill_mid", 0); sw("kill_high", 0);
+      run(d, sig, 200, -1);
+    }
+    check(iso[0] > 0.05 && iso[1] < 0.003, "Isolator First: kills also cut what Release falls back to", iso[1]);
+    sw("iso_first", 0);
+  }
+
   // ---------------------------------------------------------------- reverbs, each type
   const char* names[3] = { "Plate", "Room", "Hall" };
   for (int t = 0; t < 3; ++t) {

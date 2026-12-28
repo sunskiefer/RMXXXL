@@ -25,7 +25,7 @@ def opt(key, name, options, default=0, **kw):
     # short turn raced through a list (Force test of 1.1.1). Lists step once per 3 nudges, and the engine also holds
     # each one-step move to one per 0.2 s. On/off switches take every nudge: the engine flips them once per turn.
     p = {"key": key, "name": name, "options": list(options), "default": default}
-    if len(options) > 2 or key in ("kill_mode", "switch_mode", "echo_mode"):
+    if len(options) > 2 or key in ("kill_mode", "switch_mode", "echo_mode", "echo_style"):
         p["qlink_ticks"] = 3
     p.update(kw)
     return p
@@ -47,7 +47,7 @@ SECTIONS = [
         knob("filter", "Filter", -1.0, 1.0, 0.0, dynamic_display=True),
         knob("filter_res", "Res", 0.0, 1.0, 0.25, dynamic_display=True),
         knob("echo_send", "Echo"),
-        opt("echo_div", "Echo Beat", ["1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 Bar"], 3),
+        opt("echo_div", "Echo Beat", ["1/32", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 Bar"], 4),
         opt("release_fx", "Release FX", ["Echo Out", "Vinyl Brake", "Backspin"], 1),
         opt("release", "Release", ONOFF, 0),   # 1.2: the kill switch (was a trigger, now Release FX Go)
     ]),
@@ -166,6 +166,15 @@ SECTIONS = [
     # can end on Release with its repeats carrying on. Panic still clears it.
     ("Echo Thru", [
         opt("echo_thru", "Echo Thru Release", ONOFF, 0),
+    ]),
+    # 1.5 (Delay T3-style and Isolator First): a bipolar loop filter, Freeze, the Free mode style, and the isolator
+    # moved in front of everything, so its kills also cut the dry signal Release falls back to (like an EQ in the
+    # slot before RMXXXL). Echo Beat gains 1/32 at the front (older saves are moved up one on load).
+    ("T3 and Isolator First", [
+        knob("echo_filter", "Echo Filter", -1.0, 1.0, 0.0, dynamic_display=True),
+        opt("echo_freeze", "Echo Freeze", ONOFF, 0),
+        opt("echo_style", "Free Style", ["Tape", "Skip"], 0),
+        opt("iso_first", "Isolator First", ONOFF, 0),
     ]),
 ]
 

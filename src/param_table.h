@@ -94,6 +94,10 @@ enum ParamId {
   P_ECHO_WIDTH,
   P_ECHO_DUCK,
   P_ECHO_THRU,
+  P_ECHO_FILTER,
+  P_ECHO_FREEZE,
+  P_ECHO_STYLE,
+  P_ISO_FIRST,
   P_COUNT
 };
 
@@ -103,7 +107,7 @@ static const ParamDef kParamDefs[P_COUNT] = {
   { "filter", -1.0f, 1.0f, 0.0f, K_CONT, 0 },
   { "filter_res", 0.0f, 1.0f, 0.25f, K_CONT, 0 },
   { "echo_send", 0.0f, 1.0f, 0.0f, K_CONT, 0 },
-  { "echo_div", 0.0f, 7.0f, 3.0f, K_OPTION, 8 },
+  { "echo_div", 0.0f, 8.0f, 4.0f, K_OPTION, 9 },
   { "release_fx", 0.0f, 2.0f, 1.0f, K_OPTION, 3 },
   { "release", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
   { "iso_low", 0.0f, 1.0f, 0.5f, K_CONT, 0 },
@@ -187,4 +191,8 @@ static const ParamDef kParamDefs[P_COUNT] = {
   { "echo_width", 0.0f, 200.0f, 100.0f, K_CONT, 0 },
   { "echo_duck", 0.0f, 1.0f, 0.0f, K_CONT, 0 },
   { "echo_thru", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
+  { "echo_filter", -1.0f, 1.0f, 0.0f, K_CONT, 0 },
+  { "echo_freeze", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
+  { "echo_style", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
+  { "iso_first", 0.0f, 1.0f, 0.0f, K_OPTION, 2 },
 };

@@ -198,6 +198,9 @@ struct EchoSettings {
   float wow;        // 0..1: wow and flutter depth (0.3 = the 1.3.1 amount)
   float width;      // 0..2: stereo width of the repeats (0 mono, 1 as recorded, 2 extra wide)
   float duck;       // 0..1: lowers the repeats while the dry signal plays, they bloom in the gaps
+  float filter;     // -1..1: T3-style loop filter, open at 0, low-pass to the left, high-pass to the right
+  bool freeze;      // close the input and loop what is there, endlessly (the loop filter stays active)
+  bool skip;        // Free mode style: false Tape (slow glide), true Skip (fast jumps, T3 Free Run style)
 };
 
 struct Echo {
@@ -213,11 +216,15 @@ struct Echo {
   float lc1[2], lc2[2];           // input low cut, two poles (12 dB/oct)
   float wow_s, wow_c, flut_s, flut_c;   // wow (slow) and flutter (fast) as rotating sin/cos pairs
   float duck_env;
+  float svf1[2], svf2[2];         // loop filter state (2-pole state-variable, TPT form)
+  float freeze_amt;               // 0..1, ramps in ~10 ms so Freeze never clicks
 
   static const int kFadeLen = 2048;          // ~46 ms equal-power crossfade between heads
   static constexpr float kJump = 0.02f;      // a Sync target more than 2% away is a jump (crossfade), less a glide
   static constexpr float kFreeGlide = 0.00012f;   // Free: ~190 ms glide towards the Time knob
   static constexpr float kMaxSlide = 0.6f;   // Free: the heads move at most 0.6 sample per sample (pitch 0.4x..1.6x)
+  static constexpr float kSkipGlide = 0.003f;    // Free, Skip style: ~8 ms, quick pitch-and-rhythm jumps
+  static constexpr float kSkipSlide = 0.9f;
 
   void Init(float* mem) {
     buf = mem; memset(buf, 0, sizeof(float) * kEchoLen * 2);
@@ -226,8 +233,8 @@ struct Echo {
     ResetFilters();
   }
   void ResetFilters() {
-    for (int c = 0; c < 2; ++c) damp[c] = tone[c] = rumble[c] = lc1[c] = lc2[c] = 0.0f;
-    duck_env = 0.0f;
+    for (int c = 0; c < 2; ++c) damp[c] = tone[c] = rumble[c] = lc1[c] = lc2[c] = svf1[c] = svf2[c] = 0.0f;
+    duck_env = 0.0f; freeze_amt = 0.0f;
   }
   void Clear() { memset(buf, 0, sizeof(float) * kEchoLen * 2); ResetFilters(); }
   // Panic: silent at once, the 2 MB buffer zeroed a slice per call (64 calls, ~46 ms) so no audio block pays for it all.
@@ -283,12 +290,26 @@ struct Echo {
     const float drive = 1.0f + 3.0f * Clamp(st.drive, 0.0f, 1.0f), inv_drive = 1.0f / drive;
     const float width = Clamp(st.width, 0.0f, 2.0f), duck = Clamp(st.duck, 0.0f, 1.0f);
     const float duck_rel = expf(-1.0f / (0.25f * kSampleRate));   // repeats come back over ~250 ms
+    // T3-style loop filter: open in the middle; left sweeps a low-pass 20 kHz -> 250 Hz, right a high-pass
+    // 20 Hz -> 4 kHz. Butterworth (Q 0.707, no peak), so even a frozen loop never grows.
+    const float fx = Clamp(st.filter, -1.0f, 1.0f);
+    const bool filt_on = fabsf(fx) > 0.02f, filt_hp = fx > 0.0f;
+    float f_a1 = 0.0f, f_a2 = 0.0f, f_a3 = 0.0f;
+    const float f_k = 1.41421356f;
+    if (filt_on) {
+      float fc = filt_hp ? 20.0f * powf(200.0f, fx) : 20000.0f * powf(0.0125f, -fx);
+      float g = tanf(kPi * Clamp(fc, 10.0f, 20000.0f) / kSampleRate);
+      f_a1 = 1.0f / (1.0f + g * (g + f_k)); f_a2 = g * f_a1; f_a3 = g * f_a2;
+    }
+    const float glide = st.skip ? kSkipGlide : kFreeGlide, slide = st.skip ? kSkipSlide : kMaxSlide;
+    const float freeze_step = 1.0f / 441.0f, freeze_target = st.freeze ? 1.0f : 0.0f;
     for (int i = 0; i < n; ++i) {
+      freeze_amt = freeze_target > freeze_amt ? fminf(1.0f, freeze_amt + freeze_step) : fmaxf(0.0f, freeze_amt - freeze_step);
       if (st.free) {
         // the Time knob as a tape speed control: glide, with the head speed capped so it never runs backwards
-        float step = Clamp((target - delay_a) * kFreeGlide, -kMaxSlide, kMaxSlide);
+        float step = Clamp((target - delay_a) * glide, -slide, slide);
         delay_a += step;
-        if (fading) delay_b += Clamp((target - delay_b) * kFreeGlide, -kMaxSlide, kMaxSlide);
+        if (fading) delay_b += Clamp((target - delay_b) * glide, -slide, slide);
       } else if (!fading) { delay_a += (target - delay_a) * 0.00005f; delay_b = delay_a; }
       else delay_b += (target - delay_b) * 0.00005f;
       // wow ~0.55 Hz and flutter ~6.3 Hz; the right channel runs a quarter turn ahead, so the sides wander apart a
@@ -304,16 +325,31 @@ struct Echo {
         fade += fade_step;
         if (fade >= 1.0f) { fading = false; fade = 0.0f; delay_a = delay_b; }
       }
-      // the loop: two low-pass poles (Tone) and a 140 Hz high-pass, then saturation
+      // the loop filter acts on every repeat, the first included, and again on each pass
+      if (filt_on) {
+        float* wp[2] = { &wl, &wr };
+        for (int c = 0; c < 2; ++c) {
+          float x = *wp[c], v3 = x - svf2[c];
+          float v1 = f_a1 * svf1[c] + f_a2 * v3, v2 = svf2[c] + f_a2 * svf1[c] + f_a3 * v3;
+          svf1[c] = 2.0f * v1 - svf1[c]; svf2[c] = 2.0f * v2 - svf2[c];
+          *wp[c] = filt_hp ? x - f_k * v1 - v2 : v2;
+        }
+      }
+      // the loop: two low-pass poles (Tone) and a 140 Hz high-pass, then saturation. Freeze closes the input and
+      // takes the loop to unity: no Tone, no saturation, feedback 1, only the loop filter left.
       float in[2] = { send_l[i], send_r[i] }, w[2] = { wl, wr };
+      const float fz = freeze_amt, open_in = 1.0f - fz, fbk = feedback + (1.0f - feedback) * fz;
       for (int c = 0; c < 2; ++c) {
         float x = in[c];
         if (low_cut_on) { lc1[c] += lc_a * (x - lc1[c]); x -= lc1[c]; lc2[c] += lc_a * (x - lc2[c]); x -= lc2[c]; }
         tone[c] += tone_a * (w[c] - tone[c]);
         damp[c] += damp_a * (tone[c] - damp[c]);
         rumble[c] += rumble_a * (damp[c] - rumble[c]);
-        float fb = damp[c] - rumble[c];
-        buf[write * 2 + c] = Sat((x + fb * feedback) * drive) * inv_drive;
+        float colored = damp[c] - rumble[c];
+        float fb = colored + (w[c] - colored) * fz;
+        float sum = x * open_in + fb * fbk;
+        float sat = Sat(sum * drive) * inv_drive;
+        buf[write * 2 + c] = sat + (sum - sat) * fz;
       }
       write = (write + 1) & (kEchoLen - 1);
       // what you hear: width (mid/side) and duck (the repeats dip under the dry signal)
